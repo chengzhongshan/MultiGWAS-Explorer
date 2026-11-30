@@ -414,7 +414,10 @@ run_oda_upload_helper() {
   local upload_timeout
   upload_timeout="$(oda_upload_timeout_for_file "${local_path}")"
   echo "[upload] Allowing up to ${upload_timeout}s for $(basename "${local_path}") based on its byte size."
-  run_oda_helper_with_timeout "${upload_timeout}" "${ODA_HELPER_TIMEOUT_GRACE_SECONDS}" "$@"
+  # Match the Perl bulk-transfer deadline to the shell's upload allowance.
+  SAS_ODA_SESSION_UPLOAD_TIMEOUT_SECONDS="${upload_timeout}" \
+    run_oda_helper_with_timeout "${upload_timeout}" "${ODA_HELPER_TIMEOUT_GRACE_SECONDS}" \
+      --run-timeout-seconds "${upload_timeout}" "$@"
 }
 
 oda_upload_many() {
