@@ -31,6 +31,7 @@ close $cfg;
 my @cmd = ($^X, "$Bin/../DiffGWASDeps/prepare_sas_manhattan_plot_input.pl",
     '--input', $input, '--schema-config', $schema,
     '--pvars', 'DIFF_P DS_ALL_P MP2PRT_P META_P',
+    '--include-x-chr',
     '--output', $output, '--schema-out', $compact_schema,
     '--manifest', $manifest);
 is(system(@cmd), 0, 'compact Manhattan input is prepared');
@@ -63,9 +64,44 @@ like($all_plain, qr/^2\t100\t0\.05\t/m,
 is(read_json($manifest)->{all_snps}, 1, 'all-SNP mode is recorded in the cache manifest');
 is(system(@cmd), 0, 'switching back to default rebuilds the nominally filtered input');
 is(read_json($manifest)->{rows_written}, 3, 'default P < 0.05 filtering is restored');
+
+my $deps = "$Bin/../DiffGWASDeps";
+my $macro = "$deps/Manhattan4DiffGWASs_png.sas";
+my $macro_text = read_text($macro);
+my @helpers = $macro_text =~ /^%include "%sysfunc\(pathname\(HOME\)\)\/([^"]+)";/mg;
+is_deeply(\@helpers, [qw(rank4grps.sas totobsindsd.sas get_top_signal_within_dist.sas
+                       get_top_hits4Manhattan.sas get_tgt_hits4Manhattan.sas)],
+    'all nested SAS includes use the staging home');
+like($macro_text, qr{filename gout "%sysfunc\(pathname\(HOME\)\)/&outputfigname\.\.png";},
+    'SAS writes the PNG to the configured staging home');
+for my $wrapper (qw(run_sas_oda_local_top_hits_manhattan_download_png.sh
+                    run_sas_oda_manhattan4diffgwas_download_png.sh
+                    run_sas_oda_manhattan4diffgwas_uncompressed_download_png.sh)) {
+    my $wrapper_text = read_text("$deps/$wrapper");
+    for my $helper (@helpers) {
+        my $upload_arg = $wrapper =~ /local_top_hits/ && $helper eq 'get_top_signal_within_dist.sas'
+            ? '${TOP_HIT_DIST_MACRO_SAS}' : '${DEPS_DIR}/' . $helper;
+        like($wrapper_text, qr/--upload-file "\Q$upload_arg\E"/, "$wrapper stages $helper");
+    }
+}
+my $debug_program = "$dir/debug.sas";
+is(system($^X, "$deps/emit_local_sas_debug_script.pl",
+    '--mode', 'manhattan', '--input', "$deps/run_sas_oda_manhattan4diffgwas.sas",
+    '--output', $debug_program, '--workdir', $dir, '--deps-dir', $deps,
+    '--data-gz', $input, '--manhattan-macro', $macro), 0, 'generate the desktop SAS debug program');
+my $debug_macro = read_text("$dir/Manhattan4DiffGWASs_png.local_debug.sas");
+like($debug_macro, qr/%include "&local_debug_deps\\rank4grps\.sas";/,
+    'debug macro loads helpers from its source directory');
+like($debug_macro, qr/filename gout "&local_debug_output_dir\\&outputfigname\.\.png";/,
+    'debug macro keeps its desktop PNG output location');
 done_testing();
 
 sub read_json {
     open my $fh, '<', $_[0] or die $!;
     return decode_json(do { local $/; <$fh> });
+}
+
+sub read_text {
+    open my $fh, '<', $_[0] or die $!;
+    return do { local $/; <$fh> };
 }

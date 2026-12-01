@@ -378,6 +378,11 @@ echo "[1/5] Uploading PNG Manhattan macro to SAS ODA..."
 # to flow through the persistent session server.
 "${ODA_PERL[@]}" \
   --upload-file "${MACRO_SAS}" \
+  --upload-file "${DEPS_DIR}/rank4grps.sas" \
+  --upload-file "${DEPS_DIR}/totobsindsd.sas" \
+  --upload-file "${DEPS_DIR}/get_top_signal_within_dist.sas" \
+  --upload-file "${DEPS_DIR}/get_top_hits4Manhattan.sas" \
+  --upload-file "${DEPS_DIR}/get_tgt_hits4Manhattan.sas" \
   --output-prefix "upload_manhattan_png_macro_${stamp}"
 
 if [[ "${SKIP_DATA_UPLOAD}" == "1" ]]; then

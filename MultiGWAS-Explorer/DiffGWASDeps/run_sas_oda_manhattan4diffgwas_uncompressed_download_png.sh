@@ -130,6 +130,11 @@ rm -f "${PNG_OUT}" "${HTML_OUT}"
 echo "[1/5] Uploading PNG Manhattan macro to SAS ODA..."
 "${ODA_PERL[@]}" \
   --upload-file "${MACRO_SAS}" \
+  --upload-file "${DEPS_DIR}/rank4grps.sas" \
+  --upload-file "${DEPS_DIR}/totobsindsd.sas" \
+  --upload-file "${DEPS_DIR}/get_top_signal_within_dist.sas" \
+  --upload-file "${DEPS_DIR}/get_top_hits4Manhattan.sas" \
+  --upload-file "${DEPS_DIR}/get_tgt_hits4Manhattan.sas" \
   --persistent \
   --session-id "${SESSION_ID}" \
   --output-prefix "upload_manhattan_png_macro_${stamp}"

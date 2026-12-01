@@ -58,7 +58,8 @@ my $local_debug_manhattan_macro = '';
 if ($mode eq 'manhattan' || $mode eq 'local_manhattan') {
     die "--manhattan-macro is required for mode $mode\n" unless length $manhattan_macro;
     my $macro_src = slurp($manhattan_macro);
-    $macro_src =~ s/filename\s+gout\s+"~\/&outputfigname\.\.png";/filename gout "&local_debug_output_dir\\&outputfigname..png";/g;
+    $macro_src =~ s/%include\s+"(?:~|%sysfunc\(pathname\(HOME\)\))\/([^"\/]+\.sas)";/%include "&local_debug_deps\\$1";/g;
+    $macro_src =~ s/filename\s+gout\s+"(?:~|%sysfunc\(pathname\(HOME\)\))\/&outputfigname\.\.png";/filename gout "&local_debug_output_dir\\&outputfigname..png";/g;
     my $macro_out = join_unix(dirname($output), basename($manhattan_macro, '.sas') . '.local_debug.sas');
     write_text($macro_out, $macro_src);
     $local_debug_manhattan_macro = path_to_windows($macro_out);

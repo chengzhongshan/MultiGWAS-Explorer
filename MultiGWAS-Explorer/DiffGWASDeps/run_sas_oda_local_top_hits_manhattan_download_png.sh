@@ -1177,7 +1177,11 @@ echo "[1/5] Uploading and verifying SAS include dependencies..."
 oda_upload_many \
   "upload_local_hits_support_${stamp}" \
   --upload-file "${MACRO_SAS}" \
+  --upload-file "${DEPS_DIR}/rank4grps.sas" \
+  --upload-file "${DEPS_DIR}/totobsindsd.sas" \
   --upload-file "${TOP_HIT_DIST_MACRO_SAS}" \
+  --upload-file "${DEPS_DIR}/get_top_hits4Manhattan.sas" \
+  --upload-file "${DEPS_DIR}/get_tgt_hits4Manhattan.sas" \
   --upload-file "${TOP_HIT_LD_MACRO_SAS}" \
   --upload-file "${HAPLOREG_LD_QUERY_MACRO_SAS}" \
   --upload-file "${GET_GTF_MACRO_UPLOAD}"

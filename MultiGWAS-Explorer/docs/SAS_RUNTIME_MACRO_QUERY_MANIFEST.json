@@ -10,7 +10,7 @@
     },
     {
       "path": "DiffGWASDeps/SAS_ODA_Runner.pm",
-      "sha256": "07095b9f64bc099d30e5143f64c23a56d0b0152bd255ffcfbc55430084c6ac5a",
+      "sha256": "fe5f6c9b998b6e6a65ba4941d39aa50db34faea22a95683b1f0efed824b0f498",
       "upstream_path": "MCPDeps/SAS_ODA_Runner.pm",
       "upstream_sha256": "52ed56fee2bb82e71be69fb6c470436c9ef098bf1939dfa921920f8fc5e2e57c"
     },
@@ -136,7 +136,7 @@
     },
     {
       "path": "docs/SAS_RUNTIME_PORT_MANIFEST.json",
-      "sha256": "8da6cdd3100fa8daee8dc982f2f3399311ba2e3373b5a41168d525d03c518ab5",
+      "sha256": "e1748b400581eee5d98eae2ba949966bf474e42881b37caf1b00e95c3e809a1c",
       "upstream_path": null,
       "upstream_sha256": null
     },

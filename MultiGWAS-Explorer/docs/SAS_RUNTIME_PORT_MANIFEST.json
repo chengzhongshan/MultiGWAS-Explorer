@@ -72,11 +72,11 @@
     },
     {
       "path": "DiffGWASDeps/SAS_ODA_Runner.pm",
-      "sha256": "07095b9f64bc099d30e5143f64c23a56d0b0152bd255ffcfbc55430084c6ac5a",
+      "sha256": "fe5f6c9b998b6e6a65ba4941d39aa50db34faea22a95683b1f0efed824b0f498",
       "upstream_path": "MCPDeps/SAS_ODA_Runner.pm",
       "upstream_sha256": "fad024ecc27dcf77aed9b2a1f1b479292f190594624c3166720afaec75da2670",
       "normalized_byte_identical": false,
-      "adaptation": "Current upstream implementation; worker/session temporary environment names adapted to Explorer. 2026-11-21: Explorer explicit target routing isolates persistent profiles/configurations; synchronized helper/protocol regression. Added addressed-session shutdown for owned live-test cleanup without restarting SAS. Follow-up Windows CRLF discovery fix ported without changing Explorer target routing or temporary-file ownership. Use Windows SAS autocall macros when available and retain the standard bootstrap as fallback.",
+      "adaptation": "Current upstream implementation; worker/session temporary environment names adapted to Explorer. 2026-11-21: Explorer explicit target routing isolates persistent profiles/configurations; synchronized helper/protocol regression. Added addressed-session shutdown for owned live-test cleanup without restarting SAS. Follow-up Windows CRLF discovery fix ported without changing Explorer target routing or temporary-file ownership. Use Windows SAS autocall macros when available and retain the standard bootstrap as fallback. Write the SAS result HTML in UTF-8.",
       "original_port_upstream_sha256": "07357271a3f3c15a4d5fd5329eff5b7f8c0f5bd0ba5154fd4fb1bb97ef0e8dc8",
       "upstream_commit": "79ada136979f0e91694d3191e02191a421235abe"
     },

@@ -2,14 +2,15 @@
 *This will be used by color macros for different chromosomes;
 %global dotsize;
 /*
-Load the repo-pinned local-Manhattan helpers explicitly so SAS ODA does not
-fall back to stale copies from ~/Macros when draw_local_Manhattan=1.
+Load the bundled helpers from the staging directory configured as SAS HOME.
+These includes are inside the uploaded macro, so the runner's top-level
+path expansion does not reach them.
 */
-%include "~/rank4grps.sas";
-%include "~/totobsindsd.sas";
-%include "~/get_top_signal_within_dist.sas";
-%include "~/get_top_hits4Manhattan.sas";
-%include "~/get_tgt_hits4Manhattan.sas";
+%include "%sysfunc(pathname(HOME))/rank4grps.sas";
+%include "%sysfunc(pathname(HOME))/totobsindsd.sas";
+%include "%sysfunc(pathname(HOME))/get_top_signal_within_dist.sas";
+%include "%sysfunc(pathname(HOME))/get_top_hits4Manhattan.sas";
+%include "%sysfunc(pathname(HOME))/get_tgt_hits4Manhattan.sas";
 
 %macro Manhattan4DiffGWASs(
 dsdin=,/*Input GWAS dataset with multiple GWAS p variables put in columns; it is ideal to have sorted GWAS by numeric chr and position*/
@@ -738,7 +739,7 @@ run;
 *It is necessary to reset all here, otherwise, the figure may be distorted;
 *Albany AMT is equivalent to Arial in SAS;
 * destination for the plot;
-filename gout "~/&outputfigname..png";
+filename gout "%sysfunc(pathname(HOME))/&outputfigname..png";
 
 goptions reset=all ftext="Albany AMT" htext=&fontsize gunit=pct 
          dev=png xpixels=&fig_width ypixels=&fig_height gsfname=gout gsfmode=replace;
