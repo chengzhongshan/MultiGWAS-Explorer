@@ -12,16 +12,26 @@ print {$fh} <<'FAKE';
 #!/usr/bin/env perl
 use strict;
 use warnings;
-my ($out);
+my ($out, $keep);
 for (my $i = 0; $i < @ARGV; $i++) {
     $out = $ARGV[$i + 1] if $ARGV[$i] eq '--out';
+    $keep = $ARGV[$i + 1] if $ARGV[$i] eq '--keep';
 }
 die "missing --out\n" unless defined $out;
-if ($^O =~ /cygwin/i && $out =~ /^[A-Za-z]:[\\\/]/) {
-    open my $cp, '-|', 'cygpath', '-u', $out or die $!;
-    $out = <$cp> // '';
-    close $cp;
-    $out =~ s/[\r\n]+\z//;
+for my $path ($out, $keep) {
+    if ($^O =~ /cygwin/i && defined($path) && $path =~ /^[A-Za-z]:[\\\/]/) {
+        open my $cp, '-|', 'cygpath', '-u', $path or die $!;
+        $path = <$cp> // '';
+        close $cp;
+        $path =~ s/[\r\n]+\z//;
+    }
+}
+if (defined $ENV{TEST_PLINK_KEEP}) {
+    open my $samples, '<', $keep or die $!;
+    chomp(my @ids = <$samples>);
+    die "Unexpected population samples: @ids\n"
+        unless join(',', @ids) eq $ENV{TEST_PLINK_KEEP};
+    close $samples;
 }
 open my $v, '>', "$out.vcor" or die $!;
 print {$v} "#CHROM_A\tPOS_A\tID_A\tCHROM_B\tPOS_B\tID_B\tR2\n";
@@ -55,4 +65,19 @@ my $hg38_text = join('', <$fh>);
 close $fh;
 like($hg38_text, qr/^rsQ\trsA\t[^\n]*\tGRCh38_hg38\t/m,
     'LD cache records the GRCh38 build');
+
+open $fh, '>', "$dir/ref.psam" or die $!;
+print {$fh} "#IID\tPAT\tMAT\tSEX\tSuperPop\tPopulation\n";
+print {$fh} "$_\t0\t0\t1\t$_\t$_\n" for qw(EUR AFR AMR EAS SAS);
+close $fh;
+{
+    local $ENV{TEST_PLINK_KEEP} = 'EUR,AFR,AMR,EAS';
+    is(system(@cmd, '--populations', 'MAJOR4'), 0,
+        'MAJOR4 selects four superpopulations and excludes SAS');
+}
+{
+    local $ENV{TEST_PLINK_KEEP} = 'EUR,EAS';
+    is(system(@cmd, '--populations', 'EUR+ASN'), 0,
+        'plus-separated selection accepts ASN as an alias for EAS');
+}
 done_testing;

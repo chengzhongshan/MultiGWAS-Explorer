@@ -40,11 +40,11 @@
     },
     {
       "path": "DiffGWASDeps/SAS_Local_Home.pm",
-      "sha256": "b4cb3e097ff4664ae34053ecfa4137e1e92c677a31d69346fee4e66ea3e2263f",
+      "sha256": "515d2ef3fac4189bf8bb09d9a224cd31c28b5548f45c33eb87b5cabcc39bfdc3",
       "upstream_path": "MCPDeps/SAS_Local_Home.pm",
       "upstream_sha256": "f14de20464e1e714de13c69938185e10a2020cbe39a97e9f8e45f28b8051bab3",
       "normalized_byte_identical": false,
-      "adaptation": "Current upstream shared dependency; existing compatible files retained when unchanged. Local SAS uses a writable per-session WORK GTL template store to avoid locked SASUSER templates."
+      "adaptation": "Current upstream shared dependency; existing compatible files retained when unchanged. Local SAS uses a writable per-session WORK GTL template store to avoid locked SASUSER templates. Add the user-supplied Windows SAS autocall library to SASAUTOS once per session."
     },
     {
       "path": "DiffGWASDeps/SAS_Log_Diagnostics.pm",
@@ -72,11 +72,11 @@
     },
     {
       "path": "DiffGWASDeps/SAS_ODA_Runner.pm",
-      "sha256": "244957df7e3996b8509b8f24d1f9b282bdea96cfa6412a516774ec23ea634440",
+      "sha256": "07095b9f64bc099d30e5143f64c23a56d0b0152bd255ffcfbc55430084c6ac5a",
       "upstream_path": "MCPDeps/SAS_ODA_Runner.pm",
       "upstream_sha256": "fad024ecc27dcf77aed9b2a1f1b479292f190594624c3166720afaec75da2670",
       "normalized_byte_identical": false,
-      "adaptation": "Current upstream implementation; worker/session temporary environment names adapted to Explorer. 2026-11-21: Explorer explicit target routing isolates persistent profiles/configurations; synchronized helper/protocol regression. Added addressed-session shutdown for owned live-test cleanup without restarting SAS. Follow-up Windows CRLF discovery fix ported without changing Explorer target routing or temporary-file ownership.",
+      "adaptation": "Current upstream implementation; worker/session temporary environment names adapted to Explorer. 2026-11-21: Explorer explicit target routing isolates persistent profiles/configurations; synchronized helper/protocol regression. Added addressed-session shutdown for owned live-test cleanup without restarting SAS. Follow-up Windows CRLF discovery fix ported without changing Explorer target routing or temporary-file ownership. Use Windows SAS autocall macros when available and retain the standard bootstrap as fallback.",
       "original_port_upstream_sha256": "07357271a3f3c15a4d5fd5329eff5b7f8c0f5bd0ba5154fd4fb1bb97ef0e8dc8",
       "upstream_commit": "79ada136979f0e91694d3191e02191a421235abe"
     },
@@ -138,11 +138,11 @@
     },
     {
       "path": "run_sas_codes_or_script_in_ODA.pl",
-      "sha256": "62ba5ad25756d80108fe70107dcdd557f863a7b5d9998df276e596c365a8a3f0",
+      "sha256": "08762dcd3543bdfdd3ed48faab3ac2cb666838922960e4e1d77124700873bbe3",
       "upstream_path": "run_sas_codes_or_files_in_ODA.pl",
       "upstream_sha256": "0ee256c0e9aa4a7fc00038c955377f76f860daf366d757361f41f0a18fbee954",
       "normalized_byte_identical": false,
-      "adaptation": "Canonical CLI port; Explorer aliases, local-SAS examples, temporary namespace and retained-HTML status path preserved. Follow-up Windows CRLF discovery fix ported without changing Explorer target routing or temporary-file ownership.",
+      "adaptation": "Canonical CLI port; Explorer aliases, local-SAS examples, temporary namespace and retained-HTML status path preserved. Follow-up Windows CRLF discovery fix ported without changing Explorer target routing or temporary-file ownership. Accept the local Windows SAS macro library option.",
       "original_port_upstream_sha256": "12ab549f6124943859d4fb8912bb9b2b2a64f9b3229972dc2b0bc436bf6e20c6",
       "upstream_commit": "79ada136979f0e91694d3191e02191a421235abe"
     },

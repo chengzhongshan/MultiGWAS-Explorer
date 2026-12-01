@@ -55,9 +55,12 @@ my $pfile_arg = native_path($input_prefix);
 my $tmp_prefix_arg = native_path($prefix);
 if (defined($populations) && length($populations) && !defined($keep)) {
     my %wanted;
-    for my $pop (split /,/, $populations) {
-        $pop =~ s/^\s+|\s+$//g;
-        $wanted{uc($pop)} = 1 if length $pop;
+    for my $pop (grep { length } split /[,+\s]+/, uc($populations)) {
+        if ($pop eq 'MAJOR4') {
+            $wanted{$_} = 1 for qw(EUR AFR AMR EAS);
+        } else {
+            $wanted{$pop eq 'ASN' ? 'EAS' : $pop} = 1;
+        }
     }
     my $psam = -e "$input_prefix.psam" ? "$input_prefix.psam" : undef;
     if (!defined($psam) && $input_prefix =~ /_biallelic\z/) {
@@ -209,11 +212,7 @@ sub parse_report {
 sub population_label {
     my ($requested, $keep_file) = @_;
     if (defined($requested) && length($requested)) {
-        my @pops = grep { length } map {
-            my $x = uc($_);
-            $x =~ s/^\s+|\s+$//g;
-            $x;
-        } split /,/, $requested;
+        my @pops = grep { length } split /[,+\s]+/, uc($requested);
         return join('+', @pops) if @pops;
     }
     return 'CUSTOM' if defined($keep_file) && length($keep_file);

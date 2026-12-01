@@ -2,6 +2,7 @@
 use strict;
 use warnings;
 use FindBin qw($Bin);
+use Cwd qw(getcwd);
 use File::Spec;
 use File::Temp qw(tempdir);
 use JSON::PP qw(decode_json);
@@ -23,6 +24,12 @@ open $fh, '>', $runner or die $!;
 print {$fh} <<'SH';
 #!/usr/bin/env bash
 set -euo pipefail
+if [[ "${TEST_REQUIRE_PERL_LABEL_PLAN:-0}" == 1 ]]; then
+  if [[ -z "${GTF_LABEL_POSITIONS:-}" || -z "${GTF_TARGET_CHR_HINT:-}" || -z "${GTF_TARGET_BP_HINT:-}" || "${LOCAL_LD_POPULATION:-}" != EUR ]]; then
+    echo "Expected label positions, target coordinates and LD population from the dispatcher" >&2
+    exit 75
+  fi
+fi
 printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$TARGET_SNP" "$LOCAL_WINDOW_BP" "$KEEP_REMOTE_PLOT_DATA" "$CLEAN_ODA_INPUT" "$SINGLE_SNP_REUSE_SHARED_MACROS" "$INCLUDE_PREFLIGHT_ENABLED" "$SAS_ODA_REUSE_VERIFIED_MACRO_BOOTSTRAP_HELPER" >> "$TEST_CALLS"
 if [[ "${FAIL_ONCE_SNP:-}" == "$TARGET_SNP" && ! -e "$TEST_DIR/failed.once" ]]; then
   touch "$TEST_DIR/failed.once"
@@ -42,7 +49,12 @@ my @cmd = ($^X, File::Spec->catfile($Bin, 'run_selected_signed_ld_gtf.pl'),
     '--targets-csv', $csv, '--runner-config', $config,
     '--output-html', $index, '--single-runner', $runner,
     '--window-bp', '5000000', '--population', 'EUR', '--mode', 'heatmap');
-is(system(@cmd), 0, 'both loci render successfully');
+{
+    local $ENV{TEST_REQUIRE_PERL_LABEL_PLAN} = 1;
+    my @relative_cmd = @cmd;
+    $relative_cmd[1] = File::Spec->abs2rel($cmd[1], getcwd());
+    is(system(@relative_cmd), 0, 'relative dispatcher invocation uses the bundled Perl planner for both loci');
+}
 open $fh, '<', $calls or die $!;
 my @calls = <$fh>;
 close $fh;

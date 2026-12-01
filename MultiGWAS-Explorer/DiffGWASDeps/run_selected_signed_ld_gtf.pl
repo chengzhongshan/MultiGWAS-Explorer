@@ -3,13 +3,14 @@ use strict;
 use warnings;
 use Getopt::Long qw(GetOptions);
 use File::Spec;
+use FindBin qw($Bin);
 use Fcntl qw(:flock);
 use Digest::MD5 qw(md5_hex);
 use Digest::SHA qw(sha256_hex);
 use JSON::PP qw(decode_json);
 use IO::Uncompress::Gunzip qw($GunzipError);
 
-my %opt = (mode => 'heatmap', population => 'EUR', window_bp => '1e6');
+my %opt = (mode => 'heatmap', window_bp => '1e6');
 GetOptions(
     'targets-csv=s'   => \$opt{targets_csv},
     'target-snps=s'   => \$opt{target_snps},
@@ -103,6 +104,7 @@ my $runner_config = do {
 close $config_fh;
 die "Runner configuration must be a JSON object\n"
     unless ref($runner_config) eq 'HASH';
+$opt{population} ||= $runner_config->{LOCAL_LD_POPULATION} || 'EUR';
 my $coordinate_cache = "$opt{output_html}.target_coordinates.tsv";
 load_target_locations_from_tables([$coordinate_cache], \@targets, \%target_location);
 resolve_target_locations_from_prior_plot_csvs($opt{output_html}, \@targets, \%target_location);
@@ -124,9 +126,9 @@ print "[signed-LD] Merged $merged_target_count nearby target SNP(s), "
     if $merged_target_count;
 my %render_config = map { $_ => $runner_config->{$_} }
     grep { $_ ne 'GTF_LD_R2_CACHE_BY_SNP'
-        && /^(?:GTF_|LOCAL_|DISPLAY_GWAS|GROUP_TRACKS$|PAIR_DEFS$|DATA_GZ$|SOURCE_LONG_GZ$|SOURCE_MODE$|EXTRACTOR_CONFIG_JSON$|REFERENCE_BUILD$)/ }
+        && /^(?:GTF_|LOCAL_|DISPLAY_GWAS|GROUP_TRACKS$|PAIR_DEFS$|DATA_GZ$|SOURCE_LONG_GZ$|SOURCE_MODE$|EXTRACTOR_CONFIG_JSON$|REFERENCE_BUILD$|SASPY_CFG(?:NAME|FILE)$|SAS_LOCAL_(?:HOME_DIR|MACRO_DIR)$)/ }
     keys %$runner_config;
-my $deps_dir = File::Spec->catpath((File::Spec->splitpath(__FILE__))[0,1], '');
+my $deps_dir = $Bin;
 my $perl_planner = File::Spec->catfile($deps_dir, 'plan_local_gtf_labels.pl');
 my $perl_planner_available = eval { require $perl_planner; 1 };
 warn "[signed-LD] Perl label planner unavailable ($@); SAS ODA will plan labels.\n"
@@ -244,6 +246,8 @@ for my $locus (@loci) {
     delete @ENV{qw(DATA_GZ REMOTE_DATA_BASENAME)};
     $ENV{RUNNER_CONFIG_JSON} = $opt{runner_config};
     $ENV{TARGET_SNP} = $snp;
+    $ENV{GTF_TARGET_CHR_HINT} = $locus->{chr} // '';
+    $ENV{GTF_TARGET_BP_HINT} = $locus->{bp} // '';
     $ENV{LOCAL_WINDOW_BP} = $plot_window_bp;
     $ENV{OUTPUT_HTML_BASENAME} = $target_html;
     $ENV{SINGLE_SNP_ALLOW_GENERIC_OUTPUT_BASENAME} = 1;
@@ -255,6 +259,7 @@ for my $locus (@loci) {
     $ENV{GTF_LABEL_HEADROOM_FRAC} = $label_plan->{headroom_frac};
     $ENV{GTF_LABEL_CENTER_OFFSET} = $label_plan->{center_offset};
     $ENV{GTF_LD_DISPLAY_MODE} = lc $opt{mode};
+    $ENV{LOCAL_LD_POPULATION} = $opt{population};
     $ENV{GTF_LD_R2_CACHE} = $ld_cache;
     $ENV{GTF_LD_REFERENCE_SNP} = $snp;
     $ENV{GTF_LD_HEATMAP_LEGEND_TITLE} =

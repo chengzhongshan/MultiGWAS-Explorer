@@ -4,13 +4,13 @@
   "files": [
     {
       "path": "DiffGWASDeps/SAS_Local_Home.pm",
-      "sha256": "b4cb3e097ff4664ae34053ecfa4137e1e92c677a31d69346fee4e66ea3e2263f",
+      "sha256": "515d2ef3fac4189bf8bb09d9a224cd31c28b5548f45c33eb87b5cabcc39bfdc3",
       "upstream_path": "MCPDeps/SAS_Local_Home.pm",
       "upstream_sha256": "b4cb3e097ff4664ae34053ecfa4137e1e92c677a31d69346fee4e66ea3e2263f"
     },
     {
       "path": "DiffGWASDeps/SAS_ODA_Runner.pm",
-      "sha256": "244957df7e3996b8509b8f24d1f9b282bdea96cfa6412a516774ec23ea634440",
+      "sha256": "07095b9f64bc099d30e5143f64c23a56d0b0152bd255ffcfbc55430084c6ac5a",
       "upstream_path": "MCPDeps/SAS_ODA_Runner.pm",
       "upstream_sha256": "52ed56fee2bb82e71be69fb6c470436c9ef098bf1939dfa921920f8fc5e2e57c"
     },
@@ -22,7 +22,7 @@
     },
     {
       "path": "DiffGWASDeps/importallmacros_ue.sas",
-      "sha256": "bf54f9f668a6cf66e4357e8316c1d199bc28435a5331b7b6867d8f29b35e66ef",
+      "sha256": "c4f147530f8239b9b2c79d465f76c80b5c30e7c9c1460859d12fca950a0717f2",
       "upstream_path": "MCPDeps/importallmacros_ue.sas",
       "upstream_sha256": "bf54f9f668a6cf66e4357e8316c1d199bc28435a5331b7b6867d8f29b35e66ef"
     },
@@ -136,7 +136,7 @@
     },
     {
       "path": "docs/SAS_RUNTIME_PORT_MANIFEST.json",
-      "sha256": "94a30a572602e9aaeb79fcfa50100b24dd66c74eb2036089bcb67f1622dc20c2",
+      "sha256": "8da6cdd3100fa8daee8dc982f2f3399311ba2e3373b5a41168d525d03c518ab5",
       "upstream_path": null,
       "upstream_sha256": null
     },
@@ -160,7 +160,7 @@
     },
     {
       "path": "run_sas_codes_or_script_in_ODA.pl",
-      "sha256": "62ba5ad25756d80108fe70107dcdd557f863a7b5d9998df276e596c365a8a3f0",
+      "sha256": "08762dcd3543bdfdd3ed48faab3ac2cb666838922960e4e1d77124700873bbe3",
       "upstream_path": "run_sas_codes_or_script_in_ODA.pl",
       "upstream_sha256": "2889b04fac403f61f5db1012c5be7d107f09daab20cc49ac408a6afd2c228f53"
     },
@@ -208,7 +208,7 @@
     },
     {
       "path": "tests/test_local_sas_home.pl",
-      "sha256": "e17b4e103590e28a1642b2cd43ced0a96ea5e49b179a4756e3d14906c89a12e1",
+      "sha256": "554c5c3a3eb1b212ca6cc7840d5a669b568c66404b85b2df751e03003b3a6d14",
       "upstream_path": "tests/test_local_sas_home.pl",
       "upstream_sha256": "0161d571ebe0afad8ee90b4b9897ea5a170192422a5ec52f5147cdd42741bde0"
     },

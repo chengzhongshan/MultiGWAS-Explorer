@@ -1488,9 +1488,36 @@ sub _runner_env_truthy {
 }
 
 sub _autoload_macros_enabled {
+    return 0 if length(_windows_autocall_dir());
     return exists $ENV{SAS_ODA_AUTOLOAD_MACROS}
       ? _runner_env_truthy($ENV{SAS_ODA_AUTOLOAD_MACROS})
       : 1;
+}
+
+sub _windows_autocall_dir {
+    my $profile = $ENV{SASPY_CFGNAME} || $ENV{SASPY_CONFIG_NAME} || 'oda';
+    return '' unless $profile =~ /^(?:winlocal|winlocal_com)$/i;
+    return $ENV{SAS_LOCAL_MACRO_DIR} // '';
+}
+
+sub _available_windows_autocall_dir {
+    my ($directory) = @_;
+    return '' unless length($directory) && $directory !~ /[\x00-\x1f]/;
+    unless ($directory =~ m{^(?:[A-Za-z]:[\\/]|[/\\]{2})}) {
+        my ($python) = _repo_python_env_for_session_server();
+        $directory = _normalize_local_path_for_python(File::Spec->rel2abs($directory), $python);
+    }
+    opendir my $members, $directory or return '';
+    while (defined(my $member = readdir $members)) {
+        next unless $member =~ /\.sas\z/i;
+        my $file = File::Spec->catfile($directory, $member);
+        if (-f $file && -r $file) {
+            closedir $members;
+            return $directory;
+        }
+    }
+    closedir $members;
+    return '';
 }
 
 my $SERVER_HOST = '127.0.0.1';
@@ -4117,6 +4144,7 @@ sub _process_dependencies {
     my $scan_code = _dependency_scan_code($code);
     my $macro_code = SAS_Source_Analysis::macro_dependency_view($code);
     my $macro_autoload_enabled = _autoload_macros_enabled() ? 1 : 0;
+    my $use_windows_autocall = length(_windows_autocall_dir()) ? 1 : 0;
     my %defined_in_code = map { lc($_) => 1 } ($macro_code =~ /%macro\s+([A-Za-z_]\w*)\b/ig);
     {
         # Definitions in a flat explicit %include also take precedence over
@@ -4152,6 +4180,7 @@ sub _process_dependencies {
     my @unresolved_macro_names;
     my %seen_macro_names;
     while (@potential_macros) {
+        last if $use_windows_autocall;
         my $m_name=shift @potential_macros;
         next if _is_builtin_macro_name($m_name);
         next if $defined_in_code{lc $m_name};
@@ -4204,7 +4233,7 @@ sub _process_dependencies {
         }
     }
 
-    if (!$macro_autoload_enabled) {
+    if (!$macro_autoload_enabled && !$use_windows_autocall) {
         my $targeted_remote_loader = $self->_build_targeted_remote_macro_loader(\@unresolved_macro_names);
         if (length $targeted_remote_loader) {
             $header_includes = $targeted_remote_loader . "\n" . $header_includes;
@@ -4305,9 +4334,20 @@ SAS_STATUS
 
 sub run_code {
     my ($self, $sas_code) = @_;
+    my $requested_autocall_dir = _windows_autocall_dir();
+    my $autocall_dir = _available_windows_autocall_dir($requested_autocall_dir);
+    my $use_windows_fallback = length($requested_autocall_dir) && !length($autocall_dir);
+    warn "Windows SAS autocall library is unavailable; enabling the GitHub macro bootstrap: $requested_autocall_dir\n"
+        if $use_windows_fallback;
+    local $ENV{SAS_LOCAL_MACRO_DIR} = $autocall_dir if length $requested_autocall_dir;
+    local $ENV{SAS_ODA_AUTOLOAD_MACROS} = 1 if $use_windows_fallback;
     my ($processed_code, $dep_logs) = $self->_process_dependencies($sas_code);
     $processed_code = SAS_Local_Home::expand_code_paths($processed_code, $ENV{SAS_LOCAL_HOME_DIR});
     $processed_code = _guard_redirected_sas_log($processed_code);
+    if (length $autocall_dir) {
+        warn "Using Windows SAS autocall library: $autocall_dir\n";
+        $processed_code = SAS_Local_Home::windows_autocall_code($autocall_dir) . $processed_code;
+    }
     # Preserve exactly the character string sent to Python, including resolved
     # dependencies, before any SAS execution. Large sources may use %INCLUDE.
     if (length($ENV{SAS_ODA_STATUS_FILE} // '')) {
@@ -4340,7 +4380,9 @@ sub run_code {
             $dep_logs = length($dep_logs) ? join("\n", $dep_logs, $msg) : $msg;
         }
     } else {
-        my $disable_msg = 'Global importallmacros_ue bootstrap disabled via SAS_ODA_AUTOLOAD_MACROS=0 for this submit.';
+        my $disable_msg = length($autocall_dir)
+            ? 'Using the configured Windows SAS autocall library for this submit.'
+            : 'Global importallmacros_ue bootstrap disabled via SAS_ODA_AUTOLOAD_MACROS=0 for this submit.';
         $dep_logs = length($dep_logs)
           ? join("\n", $dep_logs, $disable_msg)
           : $disable_msg;

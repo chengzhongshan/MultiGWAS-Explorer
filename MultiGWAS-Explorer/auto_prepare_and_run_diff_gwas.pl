@@ -142,6 +142,7 @@ my $sas_oda_account_override = '';
 my $sas_oda_password_override = '';
 my $prompt_sas_oda_auth_override = 0;
 my ($saspy_cfgname_override, $saspy_cfgfile_override, $local_sas_home_override);
+my $local_sas_macro_dir_override;
 my $emit_local_sas_scripts = 0;
 my $local_sas_only = 0;
 my $local_gtf_label_snps_override = '';
@@ -288,6 +289,7 @@ GetOptions(
     'saspy-cfgname=s' => \$saspy_cfgname_override,
     'saspy-cfgfile=s' => \$saspy_cfgfile_override,
     'dir4local_sas_home|local-sas-home=s' => \$local_sas_home_override,
+    'local-sas-macro-dir=s' => \$local_sas_macro_dir_override,
     'emit-local-sas-scripts!' => \$emit_local_sas_scripts,
     'local-sas-only!' => \$local_sas_only,
     'local-gtf-label-snps=s' => \$local_gtf_label_snps_override,
@@ -655,13 +657,15 @@ my $input_dir = normalize_unix_path(cfg_or($spec, 'input_dir', ''));
 my $output_dir = normalize_unix_path(cfg_or($spec, 'output_dir', $input_dir || $workdir));
 my $sas_runtime = SAS_Runtime_Selection::resolve(
     cli => { cfgname => $saspy_cfgname_override, cfgfile => $saspy_cfgfile_override,
-             home => $local_sas_home_override },
+             home => $local_sas_home_override, macro_dir => $local_sas_macro_dir_override },
     spec => $spec, env => \%ENV, output_dir => $output_dir, artifact_stem => $artifact_stem,
 );
 @ENV{keys %$sas_runtime} = values %$sas_runtime;
 print "[sas] Requested SASPy profile: $sas_runtime->{SASPY_CFGNAME} (no cross-profile fallback)\n";
 print "[sas] Shared local staging home: $sas_runtime->{SAS_LOCAL_HOME_DIR}\n"
     if length $sas_runtime->{SAS_LOCAL_HOME_DIR};
+print "[sas] Windows SAS autocall library: $sas_runtime->{SAS_LOCAL_MACRO_DIR}\n"
+    if length $sas_runtime->{SAS_LOCAL_MACRO_DIR};
 my $source_mode = cfg_or($spec, 'source_mode', 'raw_pgc_vcf_sumstats');
 # EAS versus EAS+EUR illustrates why calculated meta-analysis must be opt-in:
 # one input can already contain participants from the other input.
@@ -4588,6 +4592,7 @@ sub plot_cache_config {
         EXTRACTOR_CONFIG_JSON DISPLAY_GWAS DISPLAY_GWAS_AVAILABLE
         DISPLAY_GWAS_MODE GROUP_TRACKS PAIR_DEFS
     );
+    $shared{SAS_LOCAL_MACRO_DIR} = 1 if length($runner->{SAS_LOCAL_MACRO_DIR} // '');
     my %scoped;
     for my $key (keys %$runner) {
         my $used = $shared{$key};
@@ -5622,6 +5627,9 @@ Options:
   --saspy-cfgfile FILE
                        SASPy configuration for the selected profile. Requires
                        SASPy and a licensed SAS installation for local profiles.
+  --local-sas-macro-dir DIR
+                       Use a Windows SAS autocall library with winlocal or
+                       winlocal_com. An unavailable library enables the bootstrap.
   --local-sas-home DIR
   --dir4local_sas_home DIR
                        Dedicated local staging folder shared by upload, plot,

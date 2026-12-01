@@ -145,6 +145,7 @@ my (@delete_directory_rgxs, $delete_directory_dry_run);
 my ($sas_oda_account, $sas_oda_password, $force_sas_oda_auth_prompt,
     $skip_sas_oda_auth_bootstrap, $check_sas_oda_login_only);
 my ($saspy_cfgname, $saspy_cfgfile, $dir4local_sas_home);
+my $local_sas_macro_dir;
 my $classify_sas_log;
 my ($cli_sas_run_timeout_seconds, $cli_sas_run_timeout_grace_seconds, $disable_run_timeout);
 our $python_bin;
@@ -412,6 +413,7 @@ GetOptions(
     'saspy-cfgname=s' => \$saspy_cfgname,
     'saspy-cfgfile=s' => \$saspy_cfgfile,
     'dir4local_sas_home=s' => \$dir4local_sas_home,
+    'local-sas-macro-dir=s' => \$local_sas_macro_dir,
     'classify-sas-log=s' => \$classify_sas_log,
     'monitor-status-file=s' => \$monitor_status_file,
     'monitor-interval-seconds=i' => \$monitor_interval_seconds,
@@ -439,6 +441,12 @@ if (defined $macro_dir) {
 
 $ENV{SASPY_CFGNAME} = $saspy_cfgname if defined($saspy_cfgname) && length($saspy_cfgname);
 $ENV{SASPY_CFGFILE} = $saspy_cfgfile if defined($saspy_cfgfile) && length($saspy_cfgfile);
+if (defined $local_sas_macro_dir) {
+    my $profile = $ENV{SASPY_CFGNAME} || $ENV{SASPY_CONFIG_NAME} || 'oda';
+    die "--local-sas-macro-dir requires winlocal or winlocal_com\n"
+        unless $profile =~ /^(?:winlocal|winlocal_com)$/i;
+    $ENV{SAS_LOCAL_MACRO_DIR} = $local_sas_macro_dir;
+}
 
 sub collect_sas_oda_session_pids {
     my %seen;
@@ -1031,6 +1039,7 @@ Options:
   --dir4local_sas_home <dir> Set ~ for local SAS file actions and quoted SAS paths.
                              Local profiles default to the HTML output directory.
                              Use the same explicit directory across persistent runs.
+  --local-sas-macro-dir <dir> Use a Windows SAS autocall folder when available.
   --classify-sas-log <file>  Inspect an existing SAS log without connecting to ODA.
                              Space exhaustion returns JSON with retryable=false
                              and exits 73; other logs exit 0.

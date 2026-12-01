@@ -8,7 +8,8 @@ sub cli_arguments {
     my @result;
     for my $item ([saspy_cfgname => '--saspy-cfgname'],
                   [saspy_cfgfile => '--saspy-cfgfile'],
-                  [dir4local_sas_home => '--dir4local_sas_home']) {
+                  [dir4local_sas_home => '--dir4local_sas_home'],
+                  [local_sas_macro_dir => '--local-sas-macro-dir']) {
         push @result, $item->[1], $args->{$item->[0]} if defined $args->{$item->[0]};
     }
     return @result;
@@ -23,13 +24,19 @@ sub resolve {
     my %selected;
     for my $field ([cfgname => 'saspy_cfgname', 'SASPY_CFGNAME'],
                    [cfgfile => 'saspy_cfgfile', 'SASPY_CFGFILE'],
-                   [home => 'dir4local_sas_home', 'SAS_LOCAL_HOME_DIR']) {
+                   [home => 'dir4local_sas_home', 'SAS_LOCAL_HOME_DIR'],
+                   [macro_dir => 'local_sas_macro_dir', 'SAS_LOCAL_MACRO_DIR']) {
         my ($key, $spec_key, $env_key) = @$field;
         $selected{$key} = defined($cli->{$key}) ? $cli->{$key}
             : defined($spec->{$spec_key}) ? $spec->{$spec_key}
             : ($env->{$env_key} // ($key eq 'cfgname' ? $env->{SASPY_CONFIG_NAME} : '') // '');
     }
     $selected{cfgname} ||= 'oda';
+    unless ($selected{cfgname} =~ /^(?:winlocal|winlocal_com)$/i) {
+        die "--local-sas-macro-dir requires winlocal or winlocal_com\n"
+            if length($cli->{macro_dir} // $spec->{local_sas_macro_dir} // '');
+        $selected{macro_dir} = '';
+    }
     my $local = $selected{cfgname} =~ /^(?:winlocal|winlocal_com|linuxlocal|local|stdio)$/i;
     if (lc($selected{cfgname}) eq 'oda') {
         die "A local SAS home cannot be used with --saspy-cfgname oda\n"
@@ -48,6 +55,7 @@ sub resolve {
         SASPY_CFGNAME => $selected{cfgname},
         SASPY_CFGFILE => $selected{cfgfile},
         SAS_LOCAL_HOME_DIR => $selected{home},
+        SAS_LOCAL_MACRO_DIR => $selected{macro_dir},
     };
 }
 1;

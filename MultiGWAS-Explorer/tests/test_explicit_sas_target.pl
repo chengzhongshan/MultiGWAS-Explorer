@@ -14,6 +14,9 @@ my $dir=tempdir(CLEANUP=>1);
 my $default=SAS_Runtime_Selection::resolve(env=>{});
 is($default->{SASPY_CFGNAME},'oda','ODA stays the default');
 is($default->{SAS_LOCAL_HOME_DIR},'','ODA has no local staging home');
+is($default->{SAS_LOCAL_MACRO_DIR},'','ODA has no Windows autocall library');
+eval { SAS_Runtime_Selection::resolve(cli=>{cfgname=>'linuxlocal',macro_dir=>$dir}); };
+like($@,qr/requires winlocal or winlocal_com/,'Windows autocall option is rejected for Linux SAS');
 my $local=SAS_Runtime_Selection::resolve(
     cli=>{cfgname=>'linuxlocal'}, spec=>{saspy_cfgname=>'winlocal'},
     env=>{SASPY_CFGNAME=>'oda'},output_dir=>$dir,artifact_stem=>'test');
@@ -40,7 +43,8 @@ open my $out,'>',"$dir/spec.json" or die $!;print {$out} encode_json($spec);clos
 {
     local $ENV{SASPY_CFGNAME}='oda';local $ENV{SASPY_CFGFILE}='';local $ENV{SAS_LOCAL_HOME_DIR}='';
     my @cmd=($^X,"$root/auto_prepare_and_run_diff_gwas.pl",'--spec',"$dir/spec.json",'--mode','configs',
-        '--saspy-cfgname','winlocal','--saspy-cfgfile','C:/SAS config/local profile.py');
+        '--saspy-cfgname','winlocal','--saspy-cfgfile','C:/SAS config/local profile.py',
+        '--local-sas-macro-dir','C:/SAS files/Shared Macros');
     open my $pipe,'-|',@cmd or die $!;my $text=do {local$/;<$pipe>};close $pipe;
     is($?>>8,0,'workflow accepts explicit local SAS in config-only mode without connecting');
     like($text,qr/Requested SASPy profile: winlocal/,'workflow reports the requested target');
@@ -50,10 +54,31 @@ my $cfg=decode_json(do {local$/;<$in>});close $in;
 is($cfg->{SASPY_CFGNAME},'winlocal','saved plotting configuration pins profile');
 is($cfg->{SASPY_CFGFILE},'C:/SAS config/local profile.py','configuration path with spaces retained');
 like($cfg->{SAS_LOCAL_HOME_DIR},qr/SAS_Local_Home_target_test$/,'upload/submit/download prefixes share one home');
+is($cfg->{SAS_LOCAL_MACRO_DIR},'C:/SAS files/Shared Macros','runner configuration preserves the Windows autocall path');
 open my $pipe,'-|',$^X,"$root/DiffGWASDeps/emit_diff_gwas_runner_env.pl",'--config',"$dir/auto_target_test_runner.json" or die $!;
 my $exports=do {local$/;<$pipe>};close $pipe;
 like($exports,qr/export SASPY_CFGNAME='winlocal'/,'shell wrappers receive the selected target');
 like($exports,qr/export SAS_LOCAL_HOME_DIR='/,'shell wrappers receive stable staging home');
+like($exports,qr{export SAS_LOCAL_MACRO_DIR='C:/SAS files/Shared Macros'},'shell wrappers receive the macro library path as one value');
+
+{
+    local $ENV{SASPY_CFGNAME}='winlocal';
+    local $ENV{SAS_LOCAL_MACRO_DIR}=$dir;
+    local $ENV{SAS_ODA_AUTOLOAD_MACROS}=1;
+    my $runner=SAS_ODA_Runner->new(local_macro_dir=>$dir, open_html=>0);
+    my $source='%my_autocall_macro;%Del_Dir_Recursive;';
+    my ($prepared,$logs)=$runner->_process_dependencies($source);
+    is($prepared,$source,'Windows SAS resolves supplied macros without injecting remote lookups');
+    unlike($logs,qr/remote macro loader/i,'no targeted GitHub loader');
+    ok(!SAS_ODA_Runner::_autoload_macros_enabled(),'global download is bypassed for the Windows library');
+    is(SAS_ODA_Runner::_available_windows_autocall_dir($dir),'','empty Windows library triggers fallback');
+    is(SAS_ODA_Runner::_available_windows_autocall_dir("$dir/no folder"),'','missing Windows library triggers fallback');
+    open my $macro,'>',"$dir/example.sas" or die $!;
+    print {$macro} '%macro example;%mend;';
+    close $macro;
+    ok(length(SAS_ODA_Runner::_available_windows_autocall_dir($dir)),
+        'readable SAS macro library is available');
+}
 
 # Exercise the actual framed Python handler using SASPy fixtures: no SAS account.
 my $python=$ENV{PIPELINE_PYTHON_BIN} || 'python3';

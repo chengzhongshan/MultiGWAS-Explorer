@@ -26,6 +26,7 @@ CALLER_GTF_LD_DISPLAY_MODE="${GTF_LD_DISPLAY_MODE-__UNSET__}"
 CALLER_GTF_LD_R2_VALUES="${GTF_LD_R2_VALUES-__UNSET__}"
 CALLER_GTF_LD_R2_CACHE="${GTF_LD_R2_CACHE-__UNSET__}"
 CALLER_GTF_LD_REFERENCE_SNP="${GTF_LD_REFERENCE_SNP-__UNSET__}"
+CALLER_LOCAL_LD_POPULATION="${LOCAL_LD_POPULATION-__UNSET__}"
 CALLER_GTF_LD_HEATMAP_COLORS="${GTF_LD_HEATMAP_COLORS-__UNSET__}"
 CALLER_GTF_LD_HEATMAP_LEGEND_TITLE="${GTF_LD_HEATMAP_LEGEND_TITLE-__UNSET__}"
 CALLER_LOCAL_GTF_INCLUDE_NON_PROTEIN_CODING_GENES="${LOCAL_GTF_INCLUDE_NON_PROTEIN_CODING_GENES-__UNSET__}"
@@ -79,6 +80,9 @@ if [[ "${CALLER_GTF_LD_R2_CACHE}" != "__UNSET__" ]]; then
 fi
 if [[ "${CALLER_GTF_LD_REFERENCE_SNP}" != "__UNSET__" ]]; then
   GTF_LD_REFERENCE_SNP="${CALLER_GTF_LD_REFERENCE_SNP}"
+fi
+if [[ "${CALLER_LOCAL_LD_POPULATION}" != "__UNSET__" ]]; then
+  LOCAL_LD_POPULATION="${CALLER_LOCAL_LD_POPULATION}"
 fi
 if [[ "${CALLER_GTF_LD_HEATMAP_COLORS}" != "__UNSET__" ]]; then
   GTF_LD_HEATMAP_COLORS="${CALLER_GTF_LD_HEATMAP_COLORS}"
@@ -438,7 +442,12 @@ if [[ -z "${ODA_HELPER_SCRIPT:-}" || ! -f "${ODA_HELPER_SCRIPT}" ]]; then
 fi
 ODA_PERL_BASE=(perl "${ODA_HELPER_SCRIPT}")
 echo "[helper] SAS ODA command helper: ${ODA_HELPER_SCRIPT}"
-echo "[helper] Global SAS macro bootstrap: ${SAS_ODA_AUTOLOAD_MACROS} (required for transitive plotting-macro dependencies; cached by persistent sessions)"
+sas_target="$(printf '%s' "${SASPY_CFGNAME:-oda}" | tr '[:upper:]' '[:lower:]')"
+if [[ "${sas_target}" == winlocal || "${sas_target}" == winlocal_com ]] && [[ -n "${SAS_LOCAL_MACRO_DIR:-}" ]]; then
+  echo "[helper] Windows SAS will use the configured autocall library when available."
+else
+  echo "[helper] Global SAS macro bootstrap: ${SAS_ODA_AUTOLOAD_MACROS} (cached by persistent sessions)"
+fi
 if [[ "${USE_PERSISTENT_SESSION}" == "1" ]]; then
   ODA_PERL=("${ODA_PERL_BASE[@]}" --persistent --session-id "${SESSION_ID}")
 else
@@ -933,8 +942,8 @@ cleanup_remote_generated_outputs() {
   fi
 }
 
-TARGET_CHR=""
-TARGET_BP=""
+TARGET_CHR="${GTF_TARGET_CHR_HINT:-}"
+TARGET_BP="${GTF_TARGET_BP_HINT:-}"
 
 mkdir -p "${GTF_CACHE_DIR}" "${LOCAL_GTF_REUSE_CACHE_DIR}"
 echo "[prep] Shared full-GTF BGZF/tabix cache: ${GTF_CACHE_DIR}"

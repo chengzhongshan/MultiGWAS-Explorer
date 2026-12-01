@@ -24,6 +24,8 @@ is(SAS_Local_Home::expand_code_paths(q{filename f '~/a';},''),q{filename f '~/a'
 is(SAS_Local_Home::expand_code_paths(q{libname x '~';},q{E:/O'Brien}),q{libname x 'E:/O''Brien';},'apostrophes are escaped in SAS literals');
 is(SAS_Local_Home::expand_code_paths(q{filename f "%sysfunc(pathname(HOME))/a";},$home),
    q{filename f "%sysfunc(pathname(HOME))/a";},'dynamic HOME expressions remain executable');
+like(SAS_Local_Home::windows_autocall_code(q{E:/O'Brien & Macros}),
+   qr/insert=\(sasautos='E:\/O''Brien & Macros'\)/, 'autocall directory is a literal SAS path');
 
 my $python=$ENV{PIPELINE_PYTHON_BIN} || 'python3';
 my $dir=tempdir('local sas home XXXX',TMPDIR=>1,CLEANUP=>1);

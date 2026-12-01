@@ -36,6 +36,21 @@ existing gnuplot recovery path. Gnuplot recovery never changes the requested
 SAS profile to ODA. Existing reference-data, scientific selection and plot
 options in your specification retain their meanings.
 
+If you maintain your own Windows SAS macro library, supply
+`--local-sas-macro-dir 'C:/SAS libraries/Macros'` with `winlocal` or
+`winlocal_com`. The runner adds the folder to `SASAUTOS` for the pipeline's SAS
+session and skips both automatic GitHub macro download paths. SAS can also use
+its existing compiled macros and other autocall libraries. The supplied folder
+should contain any additional macros the analysis needs. Explicit plotting
+macro includes still use the versions bundled with MultiGWAS-Explorer.
+An unavailable or empty autocall folder enables the standard macro bootstrap,
+which reuses the macro library in the SAS home or downloads it from GitHub.
+You can also set `local_sas_macro_dir` in the analysis JSON or
+`SAS_LOCAL_MACRO_DIR` in the shell. The plot staging directory is still
+selected independently through `--local-sas-home`.
+Use a fresh persistent SAS session if you change macro libraries, since SAS
+keeps previously compiled macros in session memory.
+
 ## Linux
 
 Use Linux Python with SASPy and a licensed Linux SAS executable. The supplied
