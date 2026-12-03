@@ -109,6 +109,7 @@ perl DiffGWASDeps/test_sas_oda_cygwin_lock.pl >/dev/null
 perl -I DiffGWASDeps -c auto_prepare_and_run_diff_gwas.pl >/dev/null
 perl -c auto_prepare_and_run_diff_gwas_with_gnuplot.pl >/dev/null
 perl -I DiffGWASDeps -c server.pl >/dev/null
+perl install/test_mcp_perl_bootstrap.pl >/dev/null
 perl -I DiffGWASDeps -c run_sas_codes_or_script_in_ODA.pl >/dev/null
 perl -c DiffGWASDeps/gnuplot/pdl_gnuplot_manhattan.pl >/dev/null
 perl -c DiffGWASDeps/gnuplot/pdl_gnuplot_forest.pl >/dev/null
@@ -117,6 +118,7 @@ perl DiffGWASDeps/test_gnuplot_directory_layout.pl >/dev/null
 perl DiffGWASDeps/test_ld_heatmap_rendering.pl >/dev/null
 perl DiffGWASDeps/test_ld_heatmap_contract.pl >/dev/null
 perl DiffGWASDeps/test_selected_signed_ld_gtf.pl >/dev/null
+perl install/test_auto_signed_ld_gtf_dispatch.pl >/dev/null
 perl DiffGWASDeps/test_ld_cache_queries.pl >/dev/null
 perl install/test_plink2_ld_aliases.pl
 perl install/test_sort_long_gwas.pl >/dev/null
