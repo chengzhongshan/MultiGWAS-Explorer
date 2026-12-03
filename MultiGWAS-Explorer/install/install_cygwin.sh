@@ -33,6 +33,7 @@ CYGWIN_SKIP_PACKAGE_UPDATE="${CYGWIN_SKIP_PACKAGE_UPDATE:-0}"
 CYGWIN_ONLY_PACKAGE_UPDATE="${CYGWIN_ONLY_PACKAGE_UPDATE:-0}"
 
 if [[ "${CYGWIN_SKIP_PACKAGE_UPDATE}" != "1" ]]; then
+  log "The first Cygwin package install can take several minutes, depending on download speeds."
 if [[ -s "${CYGWIN_SETUP_EXE}" ]]; then
   log "Reusing existing Cygwin setup helper at ${CYGWIN_SETUP_EXE}"
 else

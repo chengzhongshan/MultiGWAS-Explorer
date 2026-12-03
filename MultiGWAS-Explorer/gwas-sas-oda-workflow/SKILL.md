@@ -89,6 +89,12 @@ Before running a workflow, identify:
   differential effects, Manhattan subset, local GTF plot, forest plot, and
   SAS ODA or gnuplot PNG/HTML outputs.
 - Cygwin path equivalents for Windows drives, usually `/mnt/e/...` and `/mnt/g/...`.
+- Windows portable Cygwin and Intel macOS took the longest in two successful
+  GitHub Actions runs. The clean installs took about 18 to 26 minutes on
+  Windows Server 2022 and 19 to 25 minutes on Intel macOS 15. Local times
+  vary with network speed, cached packages, and dependency compilation.
+  [Earlier run](https://github.com/chengzhongshan/MultiGWAS-Explorer/actions/runs/47133286472)
+  and [installation fix validation](https://github.com/chengzhongshan/MultiGWAS-Explorer/actions/runs/47193138901).
 - Whether the user wants a fast install/render validation or a full
   genome-wide rerun. In Ubuntu Docker, those are very different time costs.
 - On Windows, whether the user is installing through the portable Cygwin

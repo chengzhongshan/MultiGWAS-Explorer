@@ -128,6 +128,10 @@ PY
   return 1
 }
 
+if [ "$(uname -m)" = "x86_64" ]; then
+  log "Clean Intel macOS installs took about 19 to 25 minutes in GitHub Actions. Local times vary with downloads and compilation."
+fi
+
 ensure_xcode_clt
 macos_package_manager="${PIPELINE_MACOS_PACKAGE_MANAGER:-}"
 if [ -z "${macos_package_manager}" ]; then

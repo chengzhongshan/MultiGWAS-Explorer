@@ -257,6 +257,10 @@ function Invoke-Phase2Installer {
     }
 }
 
+if (-not $SkipPackageRefresh -and -not $SkipPhase2) {
+    Write-InstallLog 'Clean Windows portable Cygwin installs took about 18 to 26 minutes in GitHub Actions. Local times vary with downloads and compilation.'
+}
+
 if ([string]::IsNullOrWhiteSpace($PortableRoot)) {
     $PortableRoot = Join-Path $env:USERPROFILE 'CygwinPortablePipeline'
 }
