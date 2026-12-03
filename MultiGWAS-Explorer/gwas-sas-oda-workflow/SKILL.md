@@ -1,6 +1,6 @@
 ---
 name: gwas-sas-oda-workflow
-description: "Reusable scientific workflow for GWAS summary statistics: merge sex/population/dataset-stratified GWAS files, sort/bgzip/tabix-index combined GWAS tables, compute/subset data for multiple Manhattan plots, run SAS ODA plotting through a Perl MCP server, download PNG/HTML outputs, and clean temporary SAS ODA files. Use when Codex is asked to orchestrate GWAS data processing across local Cygwin/Perl scripts, htslib/tabix, and SAS OnDemand for Academics."
+description: "Process stratified GWAS summary statistics with MultiGWAS-Explorer. Use for harmonization, bgzip/tabix indexing, lead selection with phased PLINK2 LD, HaploReg4, or physical distance, and regional or genome-wide plots using SAS OnDemand, local SAS, or gnuplot."
 ---
 
 # GWAS SAS ODA Workflow
@@ -40,13 +40,10 @@ Use this skill as the workflow brain. Keep MCP tools small and reliable.
 - For automatic SAS combined local Manhattan plots with
   `TOP_HIT_LD_SOURCE=PLINK2_1KG`, keep the full MAF-passing candidate CSV in
   the local cache, LD-clump it with the build-matched 1KG panel, and upload
-  only the selected lead CSV. Reuse the local clump cache on reruns. Do not
-  send thousands of candidates to SAS for HaploReg clumping or call an
-  unresolved reference variant LD independent; inspect the local LD audit.
-  When LD cannot be estimated jointly for a nearby pair, use the configured
-  `top_hit_dist_bp` as a distance fallback and mark the audit
-  `PRUNED_DISTANCE_FALLBACK`. A low measured LD value still permits both
-  close leads. For combined local Manhattan panels, give every lead the same
+  only the selected lead CSV. Reuse the local clump cache on reruns. Check
+  the audit for unresolved LD and distance fallback before using the lead
+  list. Use the SAS HaploReg route for an explicit HaploReg analysis or a
+  reproduction of that benchmark. For combined local Manhattan panels, give every lead the same
   chromosome-bounded `2 * local_window_bp` physical x-axis span; never reset
   each panel to its first observed SNP. Check the first and later batches.
   A final short batch must have a proportionally smaller image width while
@@ -599,22 +596,21 @@ and [GWAS Catalog allele/frequency harmonization](https://www.ebi.ac.uk/gwas/doc
    If a Windows-editable workbook is needed afterward, use:
    - `DiffGWASDeps/export_augmented_table_s1_excel.ps1`
 
-14. Use LD clumping, not physical distance, for automatic lead selection.
-   The default SAS top-hit path now uses
-   `DiffGWASDeps/get_top_signal_with_ld.sas`. Candidates are ranked by raw
-   differential P value or the applicable common-association P value, then
-   pruned against each selected lead with configurable HaploReg populations,
-   r-squared threshold, and ANY/ALL population logic. Preserve the audit fields
-   distinguishing `SELECTED_LEAD`, `PRUNED_LD`, and
-   `PRUNED_DISTANCE_FALLBACK`. Describe these as LD-clumped leads, not
-   conditionally independent loci. Physical distance is allowed only as an
-   explicitly selected legacy method or a labeled failed-query fallback.
-   For large candidate sets and thresholds of at least r-squared 0.2, prefer a
-   candidate-restricted cache built from the official HaploReg v4 archives:
-   - `DiffGWASDeps/build_haploreg_ld_candidate_cache.sh`
-   - `DiffGWASDeps/clump_top_hits_with_haploreg_cache.pl`
-   Lower thresholds must continue through live HaploReg queries because the
-   downloadable archives begin at r-squared 0.2.
+14. Choose the lead selection method before generating plots.
+   - Prefer phased PLINK2 LD with a build-matched, population-matched genotype
+     reference for new automatic lead selection. Check whether the job uses
+     the current direct distance fallback or the earlier no-fallback policy.
+   - Use HaploReg4 when requested, when reproducing a HaploReg analysis, or as
+     a configured backup when the genotype reference is unavailable. Check
+     the archive's minimum r-squared and the policy for cache misses.
+   - Use distance-only selection for a requested physical spacing rule. Call
+     its output distance-spaced leads. Genetically distinct signals may
+     share a window and nearby variants may have strong or weak LD.
+   - Keep the lead and pruning audit. Record the method, reference, ancestry
+     populations, r-squared cutoff, ANY/ALL rule, and fallback policy. Leave
+     absent or monomorphic variants labeled as unresolved LD.
+   Read [LD pruning and distance selection](references/ld-lead-selection.md)
+   for the exact flags and the PGC schizophrenia benchmark.
 
 ## Project Scripts
 
@@ -657,10 +653,10 @@ For a new project, copy/adapt the script templates in this skill's `scripts/` fo
   because `maf_source=UNKNOWN`.
 - Use `perl DiffGWASDeps/test_top_hit_maf_filter.pl --no-real --keep-workdir`
   for a quick synthetic regression of the MAF safeguard branches.
-- Confirm automatic lead selection reports `top_hit_selection_method=ld`, an
-  explicit population set, r-squared threshold, query-failure action, and a
-  non-empty lead/pruning audit. Do not report the retained count as a count of
-  conditionally independent loci.
+- Confirm the selected lead method and any LD source match the requested
+  analysis. For LD mode, check the populations, cutoff, and fallback
+  settings. Reconcile retained and pruned candidates with the audit before
+  counting or plotting leads.
 - Use `bash benchmark/run_differential_gwas_revision_benchmarks.sh
   validate-results` for the compact pipeline-revision syntax/result check.
 - For the bundled PGC schizophrenia example, expect the real differential and
