@@ -4,7 +4,6 @@ use strict;
 use warnings;
 use File::Basename qw(dirname);
 use File::Spec;
-use File::Which qw(which);
 
 my @source_files = qw(input_diff input_stdized input_merged);
 my @destination_dirs = qw(output_dir configs_dir gtf_cache_dir dir4local_sas_home);
@@ -88,6 +87,21 @@ sub _readable {
     return -r $path && ($kind eq 'directory' ? -d $path : -f $path);
 }
 
+sub _command_on_path {
+    my ($name) = @_;
+    my @names = ($name);
+    if ($^O eq 'MSWin32' && $name !~ /\.[^\/.]+\z/) {
+        push @names, map { $name . $_ } split /;/, ($ENV{PATHEXT} || '.COM;.EXE;.BAT;.CMD');
+    }
+    for my $dir (File::Spec->path()) {
+        for my $candidate (@names) {
+            my $path = File::Spec->catfile($dir, $candidate);
+            return 1 if -f $path && -x $path;
+        }
+    }
+    return 0;
+}
+
 sub assert_source {
     my ($spec, $field, $step) = @_;
     my $path = $spec->{$field};
@@ -163,7 +177,7 @@ sub check_paths {
             ? (-r "$path.pgen" && -r "$path.psam" && (-r "$path.pvar" || -r "$path.pvar.zst"))
             : $key eq 'top_hit_ld_bfile'
             ? (-r "$path.bed" && -r "$path.bim" && -r "$path.fam")
-            : $key eq 'cygwin_bash' && $path !~ m{[\\/]} ? which($path)
+            : $key eq 'cygwin_bash' && $path !~ m{[\\/]} ? _command_on_path($path)
             : _readable($path, $key eq 'local_sas_macro_dir' ? 'directory' : 'file');
         warn "[paths] WARNING: optional $key is unavailable: $path\n" unless $found;
         print "[paths] OK $key: $path\n" if $found && $all;
