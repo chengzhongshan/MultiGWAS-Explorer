@@ -9,6 +9,12 @@ For the tested AOA failure cases, compact tabix local inputs, SAS session
 termination diagnostics, and output verification, consult
 [`README4Debugging.md`](../README4Debugging.md) before rerunning a large job.
 
+For local Windows SAS, select the `winlocal` profile explicitly, use native
+Windows Python with SASPy, and keep SAS staging separate from the input
+data and macro library. Follow the
+[Windows SAS workflow](references/windows-sas.md) for the connection check,
+local Manhattan plot, and three-SNP signed LD GTF example.
+
 ## Strategy
 
 Use this skill as the workflow brain. Keep MCP tools small and reliable.
