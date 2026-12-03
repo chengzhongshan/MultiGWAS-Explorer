@@ -1416,8 +1416,13 @@ Shared pattern:
 1. open this repository as the VS Code workspace;
 2. finish the matching platform installer first;
 3. open an integrated terminal rooted in the repository;
-4. start `server.pl` in one terminal and keep it running;
-5. register the local MCP endpoint with Codex:
+4. start the server on the loopback address in one terminal and keep it running.
+
+```bash
+perl server.pl daemon -l http://127.0.0.1:8080
+```
+
+5. register the local MCP endpoint with Codex.
 
 ```bash
 codex mcp add perl-bio --url http://127.0.0.1:8080/mcp
@@ -1427,6 +1432,20 @@ codex mcp list
 6. start a fresh Codex session in that same workspace; and
 7. ask Codex to run either the SAS ODA workflow or the alternative local
    gnuplot workflow through the repository scripts.
+
+With the server running, use the Perl client to check initialization,
+tool discovery, and basic calls from a second terminal in the same checkout.
+
+```bash
+perl tests/test_mcp_http.pl
+```
+
+Add `--oda` to submit a small program through the configured SAS OnDemand
+account. Add `--winlocal-config /path/to/sascfg_winlocal_sasjava.py` to test
+licensed Windows SAS with the matching native Python and SASPy configuration.
+The Windows tool is `run_sas_codes_or_script_on_local_Windows`. Submit
+`sas_codes_or_file` and poll with just the returned `pid` when the result is
+`RUNNING`. The terminal response includes the SAS exit code and full log path.
 
 Windows through portable Cygwin:
 

@@ -12,6 +12,7 @@ use File::Copy qw(copy);
 use POSIX qw(WNOHANG);
 use SAS_Log_Diagnostics;
 use SAS_Source_Analysis;
+use SAS_Runtime_Selection;
 use MCP_Job_Options;
 sub text_result {
     my ($text) = @_;
@@ -68,8 +69,9 @@ sub write_text_file {
 }
 
 sub create_job_directories {
+    my ($backend) = @_;
     my $root = getcwd();
-    my $result_dir = tempdir('SAS_Output_ODA_XXXXXX', DIR => $root, CLEANUP => 0);
+    my $result_dir = tempdir("SAS_Output_" . $backend . "_XXXXXX", DIR => $root, CLEANUP => 0);
     my $scratch_dir = eval { tempdir('tmpXXXXXX', DIR => $root, CLEANUP => 0) };
     if (!$scratch_dir) {
         my $creation_error = $@ || 'unknown temporary-directory creation error';
@@ -103,11 +105,10 @@ sub cleanup_worker_scratch {
 }
 
 sub find_status_for_pid {
-    my ($pid) = @_;
-    for my $pid_file (
-        glob(File::Spec->catfile('SAS_Output_ODA_*', 'output.html.info.pid')),
-        glob(File::Spec->catfile('tmp*', 'output.html.info.pid')),
-    ) {
+    my ($pid, $backend) = @_;
+    my @job_dirs = ("SAS_Output_" . $backend . "_*");
+    push @job_dirs, 'tmp*' if $backend eq 'ODA';
+    for my $pid_file (map { glob(File::Spec->catfile($_, 'output.html.info.pid')) } @job_dirs) {
         next unless -f $pid_file;
         my $stored = read_text_file($pid_file);
         chomp $stored;
@@ -115,7 +116,7 @@ sub find_status_for_pid {
 
         my $out_file = $pid_file;
         $out_file =~ s/\.pid$/.txt/;
-        return ($pid_file, $out_file);
+        return (File::Spec->rel2abs($pid_file), File::Spec->rel2abs($out_file));
     }
     return;
 }
@@ -134,8 +135,33 @@ sub reap_child_if_finished {
     return ($reaped && $reaped > 0) ? 1 : 0;
 }
 
-sub run_sas_oda_tool {
+sub failure_result {
+    my ($message) = @_;
+    my $response = text_result($message);
+    $response->{isError} = JSON::PP::true;
+    $response->{structuredContent} = {status => 'FAILED', submitted => JSON::PP::false};
+    return $response;
+}
+
+sub run_windows_sas_tool {
     my ($args) = @_;
+    my %job = %$args;
+    if (!defined $job{pid}) {
+        my $profile = $job{saspy_cfgname} // 'winlocal';
+        return failure_result('ERROR: Windows SAS requires the winlocal or winlocal_com SASPy profile.')
+            unless $profile =~ /\A(?:winlocal|winlocal_com)\z/;
+        return failure_result('ERROR: Supply sas_codes_or_file or request a SASPy connection check.')
+            unless ($job{sas_codes_or_file} // '') =~ /\S/ || is_truthy($job{check_saspy_connection_only});
+        $job{saspy_cfgname} = $profile;
+        $job{persistent} = JSON::PP::false;
+        $job{open_html} = JSON::PP::false;
+    }
+    return run_sas_oda_tool(\%job, 'Windows');
+}
+
+sub run_sas_oda_tool {
+    my ($args, $backend) = @_;
+    $backend //= 'ODA';
     $args ||= {};
     my ($wait_seconds, $log_limit);
     my $valid = eval {
@@ -144,15 +170,12 @@ sub run_sas_oda_tool {
         1;
     };
     if (!$valid) {
-        my $response = text_result("ERROR: $@");
-        $response->{isError} = JSON::PP::true;
-        $response->{structuredContent} = {status => 'FAILED', submitted => JSON::PP::false};
-        return $response;
+        return failure_result("ERROR: $@");
     }
 
     if (defined $args->{pid}) {
-        my ($pid_file, $out_file) = find_status_for_pid($args->{pid});
-        return text_result("ERROR: PID $args->{pid} not found or already completed.")
+        my ($pid_file, $out_file) = find_status_for_pid($args->{pid}, $backend);
+        return failure_result("ERROR: PID $args->{pid} not found or already completed.")
           unless $pid_file;
 
         MCP_Job_Options::await_completion(sub {
@@ -207,7 +230,7 @@ sub run_sas_oda_tool {
         return $response;
     }
 
-    my ($result_dir, $tmpdir) = create_job_directories();
+    my ($result_dir, $tmpdir) = create_job_directories($backend);
     my $actual_log = File::Spec->catfile($result_dir, 'output.html.info.txt');
     my $out_file = defined($args->{output_file}) && length($args->{output_file})
         ? File::Spec->rel2abs($args->{output_file}) : $actual_log;
@@ -264,10 +287,8 @@ sub run_sas_oda_tool {
     push @runner_args, '--no-cleanup-empty-output-dir'
       if exists($args->{cleanup_empty_output_dir}) && is_falsey($args->{cleanup_empty_output_dir});
     push @runner_args, ('--dir4listing', $args->{dir4listing}) if defined($args->{dir4listing}) && length($args->{dir4listing});
-    push @runner_args, ('--saspy-cfgname', $args->{saspy_cfgname}) if defined($args->{saspy_cfgname}) && length($args->{saspy_cfgname});
-    push @runner_args, ('--saspy-cfgfile', $args->{saspy_cfgfile}) if defined($args->{saspy_cfgfile}) && length($args->{saspy_cfgfile});
+    push @runner_args, SAS_Runtime_Selection::cli_arguments($args);
     push @runner_args, ('--macro-dir', $args->{macro_dir}) if defined($args->{macro_dir});
-    push @runner_args, ('--dir4local_sas_home', $args->{dir4local_sas_home}) if defined($args->{dir4local_sas_home});
     push @runner_args, is_falsey($args->{open_html}) ? '--no-open-html' : '--open-html'
       if exists($args->{open_html});
     push @runner_args, '--check-saspy-connection-only' if is_truthy($args->{check_saspy_connection_only});
@@ -277,10 +298,10 @@ sub run_sas_oda_tool {
         my $cleanup_error = cleanup_worker_scratch($tmpdir);
         my $errors;
         remove_tree($result_dir, { error => \$errors });
-        my $message = "ERROR: Could not fork SAS ODA worker: $!";
+        my $message = "ERROR: Could not fork SAS $backend worker: $!";
         $message .= "\n$cleanup_error" if length $cleanup_error;
         $message .= "\nCould not remove results directory $result_dir." if $errors && @{$errors};
-        return text_result($message);
+        return failure_result($message);
     }
 
     if ($pid == 0) {
@@ -336,10 +357,10 @@ sub run_sas_oda_tool {
 
     write_pid_file($pid_file, $pid);
     if ($wait_seconds > 0) {
-        return run_sas_oda_tool({pid => $pid, wait_seconds => $wait_seconds, max_log_chars => $log_limit});
+        return run_sas_oda_tool({pid => $pid, wait_seconds => $wait_seconds, max_log_chars => $log_limit}, $backend);
     }
     my $response = text_result(
-        "QUERYING: SAS ODA worker started\n"
+        "QUERYING: SAS $backend worker started\n"
       . "PID: $pid\n"
       . "Output file: $out_file\n"
       . "Results directory: $result_dir\n"

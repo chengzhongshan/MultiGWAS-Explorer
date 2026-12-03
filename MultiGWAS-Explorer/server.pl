@@ -1,10 +1,4 @@
 #!/usr/bin/env perl
-# ---------------------------------------------------------
-# 1. CRITICAL: SHIELD THE STDOUT CHANNEL
-# ---------------------------------------------------------
-# MCP uses STDOUT for JSON-RPC. We must move all Perl/Python/System 
-# chatter to STDERR immediately to prevent "invalid character" errors.
-my $MCP_OUT;
 BEGIN {
     # Prefer vendored helper scripts and modules shipped with this repo, then
     # fall back to the user's historical global Linux_codes_SAM locations.
@@ -57,11 +51,7 @@ BEGIN {
             }
         }
     }
-    open($MCP_OUT, ">&STDOUT") or die "Could not duplicate STDOUT: $!";
-    open(STDOUT, ">&STDERR") or die "Could not redirect STDOUT: $!";
-    select(STDERR); $| = 1; # Unbuffer STDERR for real-time logging
-    $ENV{MOJO_LOG_LEVEL} //= 'error'; # Mute Mojolicious info logs
-    #select(STDERR); $| = 1;
+    $ENV{MOJO_LOG_LEVEL} //= 'error';
 }
 use strict;
 use SAS_ODA_MCP;
@@ -72,7 +62,7 @@ use lib "$Bin/DiffGWASDeps";
 use SAS_ODA_Runner; # Ensure this module is in your Perl library path
 use Mojolicious::Lite -signatures;
 use MCP::Server;
-use POSIX qw(strftime);
+use POSIX qw(strftime WNOHANG);
 use Cwd qw(getcwd abs_path);
 use HTTP::Tiny; # Core module - always available
 use File::Temp qw(tempfile tempdir);
@@ -80,7 +70,6 @@ use File::Basename;
 use File::Path qw(make_path);
 use File::Spec;
 use File::Which qw(which); # Ensure this is installed, or use the backtick version below
-use Mojo::Util   qw(md5_sum);
 use JSON::MaybeXS qw(encode_json decode_json);
 use Digest::SHA qw(sha256_hex);
 
@@ -193,7 +182,12 @@ sub cleanup_all_generated_empty_tmpdirs {
 
 sub pid_is_running {
     my ($pid) = @_;
-    return 0 unless defined $pid && $pid =~ /^\d+$/;
+    return 0 unless defined $pid && $pid =~ /^\d+$/ && $pid > 0;
+
+    if ($^O ne 'MSWin32') {
+        return 0 if waitpid($pid, WNOHANG) == $pid;
+        return 1 if kill 0, $pid;
+    }
 
     my @pids = split(" ", `perl -S GetPIDs.pl`);
     chomp @pids;
@@ -223,7 +217,6 @@ USAGE
 }
 
 
-my %sessions;
 
 my $server = MCP::Server->new;
 
@@ -475,205 +468,24 @@ $server->tool(
 
 $server->tool(
     name        => 'run_sas_codes_or_script_on_local_Windows',
-    description => 'run sas codes or script by submitting the codes/scripts as a background job to local Windows SAS, and return SAS log in a text file, called output.html.info.log. ' .
-    'When input sas codes, the tool will automatically save these codes into a temperary sas script and run it using local SAS.' .
-    'It will return the results in a text file, containing enough information of SAS log and others for debugging later. This tool is designed to avoid timeout issues when running ' .
-    'long queries on platforms like Gemini. The tool checks the status of the background job and returns partial output if still running,' .
-    'or the final results when complete.',
+    description => 'Run SAS code or a .sas file in licensed Windows SAS via the configured SASPy winlocal or winlocal_com profile. Use the returned PID to poll a running job.',
     input_schema => {
         type => 'object',
         properties => {
-            sas_codes_or_file  => { type => 'string', 
-                                   description => 'The RAW, UNMODIFIED SAS code or file path. ' .
-                           'IMPORTANT: You must preserve all spaces, newlines, semicolons, and special characters exactly. ' .
-                           'Do not perform any text normalization, "cleaning," or whitespace removal.'},
-            output_file   => { type => 'string',
-                               description => 'Optional output file prefix for output files containing SAS log and other useful '.
-                               'information for debugging (optional); default output_file name is "output", '. 
-                               'which will be added with the appendix ".html.info.txt", all the final default output file, "./tmp*/output.html.info.txt", '. 
-                               'will be put into a temporary directory named as "./tmp*", with * respresenting 6 random numbers.' },                           
-            pid           => { type => 'integer',
-                               description => 'Optional PID to check status of a previous query (when run the tool again with the same sas_codes_or_file)' },
-            tmp_sas_file     => { type => 'string',
-                               description => 'Optional internal use only: temporary SAS file path to store the SAS codes when the input are sas codes. ' .
-                               'The tool will save the sas codes into this temporary sas file and run the query with the temporary sas file, and then ' . 
-                               'delete the temporary sas file after running the query.' }                   
+            sas_codes_or_file => { type => 'string', description => 'SAS source text or a local .sas file path.' },
+            pid => { type => 'integer', description => 'Poll an existing Windows SAS job by PID.' },
+            output_file => { type => 'string', description => 'Optional path for a copy of the full job log.' },
+            saspy_cfgname => { type => 'string', enum => ['winlocal', 'winlocal_com'], description => 'Windows SASPy profile. Defaults to winlocal.' },
+            saspy_cfgfile => { type => 'string', description => 'SASPy configuration file. Defaults to the server configuration.' },
+            dir4local_sas_home => { type => 'string', description => 'Optional Windows SAS working directory.' },
+            local_sas_macro_dir => { type => 'string', description => 'Optional Windows SAS autocall macro directory.' },
+            run_timeout_seconds => { type => 'integer', description => 'SAS execution timeout in seconds.' },
+            wait_seconds => { type => 'number', minimum => 0, maximum => 30, description => 'Seconds to wait before returning a running job. Defaults to 20.' },
+            max_log_chars => { type => 'integer', description => 'Maximum log characters to return. The full log is saved separately.' },
+            check_saspy_connection_only => { type => 'boolean', description => 'Check the Windows SASPy connection without submitting a program.' }
         }
     },
-    code => sub ($tool, $args) {
-        cleanup_all_generated_empty_tmpdirs();
-        #1. Debug: Check if the spaces exist the moment Perl gets them
-        #(Using a log file because STDOUT is for the MCP protocol)
-        # open my $log, '>>', 'output.html.info_debug.log';
-        # my $raw_input = $args->{sas_codes_or_file};
-        # print $log "RECEIVED: [$raw_input]\n";
-        # close $log;   
-
-        my $sas_codes_or_file = $args->{sas_codes_or_file} // ' '; # Default to a single space if not provided, to avoid issues with empty input
-        my $tmp_sas_file = $args->{tmp_sas_file}; # This is for storing the temporary sas file path when the sas codes contain special characters;
-        #need to double quote the sas codes when passing to the python function, 
-        #otherwise the special characters and spaces may cause issues with the parsing of the input in the python function;
-        my $sas_codes="";
-        if (-f "$sas_codes_or_file"){
-            $sas_codes="$sas_codes_or_file"; 
-            }else{
-            #it would be prone to error if the sas codes contains dobule quotes;
-            #To resolve the issue, we can escape the double quotes in the sas codes before passing it to the python function;
-            $sas_codes = $sas_codes_or_file;
-            $tmp_sas_file = "tmp_sas_codes_" . time() . ".sas";
-            open(my $fh, '>', $tmp_sas_file) or die "Could not create temporary SAS file: $!";
-            print $fh $sas_codes;
-            close $fh;
-            $sas_codes="$tmp_sas_file";
-        }
-
-        #Need to add ods html at the first line to enable the final html will be printed;
-        open F,"$sas_codes" or die "failed to open the file $sas_codes: $!";
-        open O,">$sas_codes.new" or die "failed to update the file $sas_codes.new: $!";
-        while (my $l=<F>){
-        print O "ods html path='.';\n" if $.==1 and $l !~/^ods html path\=/;
-        print O $l;
-        }
-        close F;
-        close O;
-        unlink $sas_codes;
-        `mv $sas_codes.new $sas_codes`;
-
-        
-        #This output filename if provided with the previous pid, the tool will check the status of the previous query
-        #and return the results in this file when the job is finished. If not provided, the tool will save the results 
-        #in a default file named "tmp{timestamp}/haploreg_{query_snp}.tsv" as demonstrated in the later part of the code;
-        my $output_file = $args->{output_file};
-        my $pid_arg = $args->{pid};
-        #Note: it is necessary to define the $out_file variable here to avoid 
-        #the "Use of uninitialized value $out_file in concatenation (.) or 
-        #string at line codes" error when the tool is called for the first time without the pid argument, 
-        #as the $out_file variable is used in the return statement for the initial query status. 
-        #Defining it here with an undefined value allows us to use it in the return statement 
-        #without causing an error, and it will be properly assigned later when checking the PID or starting a new query.
-        my $out_file;
-        my $pid_file;
-        # If checking a previous PID
-        if (defined $pid_arg) {
-            $pid_file = "tmp*/output.html.info.pid";
-            my @pid_files = glob($pid_file);
-            
-            foreach my $pf (@pid_files) {
-                if (-f $pf) {
-                    open(my $pfh, '<', $pf);
-                    my $stored_pid = <$pfh>;
-                    close $pfh;
-                    chomp $stored_pid;
-                    
-                    if ($stored_pid == $pid_arg) {
-                        $out_file = $pf;
-                        #Note: the output file is named "tmp{timestamp}/SAS_ODA_html_output_name.tsv" by default when the query is first 
-                        #run without the output_file argument, and the output file path is saved in the same directory as the pid file. 
-                        #So when checking the status with the pid, we can get the output file path by replacing the ".pid" extension 
-                        #in the pid file name with ".txt". This way, we can ensure that we are checking the correct output file 
-                        #associated with the specific PID.
-                        $out_file =~ s/\.pid$/.txt/;
-                        
-                        my @pids = split(" ", `perl -S GetPIDs.pl`);
-                        chomp @pids;
-                        
-                        if (grep { $_ == $pid_arg } @pids) {
-                            return {
-                                content => [{
-                                    type => "text",
-                                    text => "STATUS: RUNNING (PID $pid_arg)\n" .
-                                           "Output file: $out_file\nAsk the AI agent to check status again in a moment."
-                                }]
-                            };
-                        }
-                        
-                        # Job finished
-                        my $content = "";
-                        if (-f $out_file && open(my $fh, '<', $out_file)) {
-                            local $/;
-                            $content = <$fh>;
-                            close $fh;
-                        }
-                        
-                        unlink $pf;
-                        cleanup_generated_tmpdir_if_empty($pf);
-                        
-                        return {
-                            content => [{
-                                type => "text",
-                                text => "STATUS: COMPLETE (PID $pid_arg)\n\nSAS log for debugging saved to: $out_file\n\n" . $content
-                            }]
-                        };
-                    }
-                }
-            }
-            
-            return {
-                content => [{
-                    type => "text",
-                    text => "ERROR: PID $pid_arg not found or already completed."
-                }]
-            };
-        }
-
-        # Start new query by creating a tmp directory and running the query in the background
-        my $tmpdir = "tmp" . time();
-        unless (-d $tmpdir) {
-            mkdir $tmpdir or die "Failed to create tmp directory: $!";      
-        }
-        # Create a file named "tmp{timestamp}/haploreg_{query_snp}.tsv" for first time query, 
-        #and save the results in this file when the job is finished. If the tool is called again 
-        #with the same query_snp and the pid of the previous job, it will check the status of the 
-        #previous job and return the results in this file when the job is finished;
-        $pid_file = "$tmpdir/output.html.info.pid";
-
-        #Note: the output file is named "tmp{timestamp}/output.html.info.txt" by default 
-        #when the query is first run without the output_file argument, and the output file 
-        #path is saved in the same directory as the pid file.
-        $out_file = $output_file // "$tmpdir/output.html.info.log";
-        
-        #Note: the temporary sas file is named "tmp_sas_codes_{timestamp}.sas" when the sas codes
-        # contain special characters and need to be saved into a temporary sas file to run the query, 
-        #and the temporary sas file is saved in the same directory as the pid file.
-        $tmp_sas_file = $args->{tmp_sas_file} // "$tmpdir/tmp_sas_file.sas"; # This is for storing the temporary sas file path when the sas codes contain special characters;
-        
-        unless (-f $pid_file) {
-            my $pid = fork();
-            return { content => [{ type => "text", text => "ERROR: Could not fork." }] } unless defined $pid;
-
-            if ($pid == 0) {
-                my $cmd = "RunWindowsSAS.sh $sas_codes output.html.info $tmpdir";
-                print STDERR "Executing command in background: $cmd\n";
-                exec "$cmd 2>&1";
-                exit(1);
-            }
-
-            open(my $pfh, '>', $pid_file);
-            print $pfh $pid;
-            close $pfh;
-            # Return initial status with PID and instructions for checking later, avoiding the endless loop of checking by the AI agent, 
-            # which may cause excessive checking and potential issues with the server;
-            # If the sas_codes_or_file contains single/double quotes, the tool will save the sas codes into a temporary sas file;
-            if (-f $tmp_sas_file){
-              return {
-                content => [{
-                    type => "text",
-                    text => "QUERYING: SAS ODA for $sas_codes\nPID: $pid\nOutput file: $out_file\n" .
-                           "Ask the AI agent to check status with: {\"sas_codes\": \"$tmp_sas_file\", \"pid\": $pid}\n" . 
-"The loop should be no more than 3 times with an interval of 30 seconds to avoid excessive checking.\n"
-                }]
-            };
-            }else{
-              return {
-                content => [{
-                    type => "text",
-                    text => "QUERYING: SAS ODA for $sas_codes_or_file\nPID: $pid\nOutput file: $out_file\n" .
-                           "Ask the AI agent to check status with: {\"sas_codes_or_file\": \"$sas_codes_or_file\", \"pid\": $pid}\n" .
-"The loop should be no more than 3 times with an interval of 30 seconds to avoid excessive checking.\n"}]
-        };
-       }
-    }
-  }
+    code => sub ($tool, $args) { return SAS_ODA_MCP::run_windows_sas_tool($args) }
 );
 
 $server->tool(
@@ -1427,7 +1239,7 @@ $server->tool(
             my @launch_cmd = ($^X, $background_runner, '--status-file', File::Spec->rel2abs($status_file), '--', @cmd);
             my $pid;
 
-            if ($^O =~ /^(?:cygwin|MSWin32)$/i) {
+            if ($^O eq 'MSWin32') {
                 my $perl_exe_win = cygpath_to_windows($^X);
                 my $cwd_win = cygpath_to_windows(getcwd());
                 my $out_file_abs = File::Spec->rel2abs($out_file);
@@ -2599,179 +2411,93 @@ $server->tool(
 # );
 
 
-# -------------------------
-# MCP endpoint
-# -------------------------
-#any '/mcp' => $server->to_action;
-# ---------------------------------------------------------
-# ---------------------------------------------------------
-# 3. GLOBAL SESSION INJECTOR HOOK
-# ---------------------------------------------------------
-app->hook(before_dispatch => sub ($c) {
-    my $json = $c->req->json;
-    return unless $json;
-    if (my $sid = $c->param('session_id')) {
-        $json->{params} //= {};
-        $json->{params}{sessionId} = $sid;
-        $c->req->json($json);
-    }
-});
+# Streamable HTTP with JSON responses and no server-initiated event stream.
+my %mcp_protocol_versions = map { $_ => 1 } qw(2024-11-05 2025-06-18);
+my $mcp_http_version = '2025-06-18';
 
-# ---------------------------------------------------------
-# 4. MAIN ROUTE
-# ---------------------------------------------------------
-any '/mcp' => sub ($c) {
-    my $json = $c->req->json;
-    return $c->render(json => { error => "No JSON" }, status => 400) unless $json;
-
-    my $method = $json->{method} // '';
-
-    # Log every incoming request for debugging    
-    #warn "[MCP] Method: $method | Raw: " . (eval { encode_json($json) } // 'undef') . "\n";
-    # --------------------------------------------------
-    # 4a. INITIALIZE — generate & track a real session
-    # --------------------------------------------------
-    if ($method eq 'initialize') {
-        my $sid = md5_sum(time() . rand() . $$);
-        $sessions{$sid} = { created => time() };
-        warn "[MCP] New session: $sid\n";
-
-        return $c->render(json => {
-            jsonrpc => "2.0",
-            id      => $json->{id},
-            result  => {
-                protocolVersion => "2024-11-05",
-                capabilities    => { tools => { listChanged => \1 } },
-                serverInfo      => { name => "PerlBioServer", version => "1.0.0" },
-                sessionId       => $sid
-            }
-        });
-    }
-
-    # --------------------------------------------------
-    # 4b. notifications/initialized — handshake ACK
-    # --------------------------------------------------
-    if ($method eq 'notifications/initialized') {
-        #warn "[MCP] Received initialized notification\n";
-        # JSON-RPC notifications never receive a JSON-RPC response.  For the
-        # Streamable HTTP transport, acknowledge them with an empty 202.
-        return $c->rendered(202);
-    }
-
-    # --------------------------------------------------
-    # 4c. TOOLS/LIST — filter out null/invalid entries
-    #     MCP::Server stores internal metadata in the
-    #     tools array; skip anything missing required fields.
-    # --------------------------------------------------
-    if ($method eq 'tools/list') {
-        my @tool_list;
-        if (my $tools_array = $server->{tools}) {
-            foreach my $tool (@$tools_array) {
-                #print "\n", Dumper($tool),"\n" unless (defined $tool->{name} || $tool->{description});
-                next unless (defined $tool->{name} || $tool->{description});
-
-                my $schema = $tool->{input_schema} || $tool->{inputSchema};
-                # next unless ref($schema) eq 'HASH';
-
-                push @tool_list, {
-                    name        => $tool->{name},
-                    description => $tool->{description},
-                    inputSchema => $schema
-                };
-            }
-        }
-
-        warn "[MCP] Returning " . scalar(@tool_list) . " tools\n";
-
-        return $c->render(json => {
-            jsonrpc => "2.0",
-            id      => $json->{id},
-            result  => { tools => \@tool_list }
-        });
-    }
-
-    # --------------------------------------------------
-    # 4d. TOOLS/CALL — execute directly, no session check
-    #     mcphost/gemini do NOT resend session ID on calls.
-    # --------------------------------------------------
-    if ($method eq 'tools/call') {
-
-        my $tool_name = $json->{params}{name}      // '';
-        my $tool_args = $json->{params}{arguments} // {};
-
-        #warn "[MCP] Tool call: $tool_name\n";
-
-        # Find the tool — use same filtering as tools/list
-        my ($tool) = grep {
-            defined $_->{name}
-            && $_->{name} eq $tool_name
-        } @{ $server->{tools} };
-
-        unless ($tool) {
-            return $c->render(json => {
-                jsonrpc => "2.0",
-                id      => $json->{id},
-                error   => { code => -32601, message => "Unknown tool: $tool_name" }
-            });
-        }
-
-        my $result = eval { $tool->{code}->($tool, $tool_args) };
-        if ($@) {
-            return $c->render(json => {
-                jsonrpc => "2.0",
-                id      => $json->{id},
-                error   => { code => -32603, message => "Execution error: $@" }
-            });
-        }
-
-        # Tool callbacks in this server already return the MCP CallToolResult
-        # shape ({content => [...]}) in nearly every case.  Wrapping that hash
-        # in another text content block double-encoded the response, forcing
-        # clients to deserialize JSON twice and making some Codex MCP sessions
-        # fail the protocol handshake/tool-result decoder.  Forward a valid
-        # CallToolResult directly; retain a text fallback for legacy callbacks.
-        my $call_result =
-            ref($result) eq 'HASH' && ref($result->{content}) eq 'ARRAY'
-          ? $result
-          : { content => [{
-                type => "text",
-                text => ref($result) ? encode_json($result) : ($result // '')
-            }] };
-
-        return $c->render(json => {
-            jsonrpc => "2.0",
-            id      => $json->{id},
-            result  => $call_result
-        });
-    }
-
-    # --------------------------------------------------
-    # 4e. CATCH-ALL — ACK notifications, error on unknown
-    #     requests
-    # --------------------------------------------------
-    if (!defined $json->{id}) {
-        warn "[MCP] Unhandled notification: $method\n";
-        return $c->rendered(202);
-    }
-
-    warn "[MCP] Unhandled method: $method\n";
-    return $c->render(json => {
-        jsonrpc => "2.0",
-        id      => $json->{id},
-        error   => { code => -32601, message => "Method not found: $method" }
+sub mcp_error ($c, $id, $code, $message, $status = 200) {
+    return $c->render(status => $status, json => {
+        jsonrpc => '2.0',
+        id      => $id,
+        error   => { code => $code, message => $message },
     });
-    
-    #No need to run this!
-    # Fallback for anything else
-    #return $server->to_action->($c);
-};
+}
 
-#any '/mcp' => $server->to_action;
+any '/mcp' => sub ($c) {
+    if ($c->req->method ne 'POST') {
+        $c->res->headers->allow('POST');
+        return $c->rendered(405);
+    }
+
+    my $json = $c->req->json;
+    unless (ref($json) eq 'HASH' && ($json->{jsonrpc} // '') eq '2.0'
+            && defined($json->{method}) && !ref($json->{method})) {
+        return mcp_error($c, undef, -32600, 'Invalid JSON-RPC request', 400);
+    }
+
+    my $method = $json->{method};
+    my $id = $json->{id};
+    # Notifications, including notifications/initialized, have no RPC reply.
+    return $c->rendered(202) if !exists $json->{id};
+
+    my $version_header = $c->req->headers->header('MCP-Protocol-Version');
+    if ($method ne 'initialize' && defined($version_header) && !$mcp_protocol_versions{$version_header}) {
+        return mcp_error($c, $id, -32600, 'Unsupported MCP-Protocol-Version', 400);
+    }
+    if (exists $json->{params} && ref($json->{params}) ne 'HASH') {
+        return mcp_error($c, $id, -32602, 'Expected params to be an object');
+    }
+    my $params = $json->{params} // {};
+
+    my $result;
+    if ($method eq 'initialize') {
+        my $requested = $params->{protocolVersion} // '';
+        $result = {
+            protocolVersion => $mcp_protocol_versions{$requested} ? $requested : $mcp_http_version,
+            capabilities    => { tools => {} },
+            serverInfo      => { name => 'PerlBioServer', version => '1.0.0' },
+        };
+    }
+    elsif ($method eq 'ping') {
+        $result = {};
+    }
+    elsif ($method eq 'tools/list') {
+        $result = { tools => [map {
+            { name => $_->{name}, description => $_->{description},
+              inputSchema => ($_->{input_schema} || $_->{inputSchema}) }
+        } grep { defined $_->{name} } @{ $server->{tools} }] };
+    }
+    elsif ($method eq 'tools/call') {
+        my $name = $params->{name};
+        my $args = exists($params->{arguments}) ? $params->{arguments} : {};
+        unless (defined($name) && !ref($name) && length($name) && ref($args) eq 'HASH') {
+            return mcp_error($c, $id, -32602, 'Expected a tool name and an arguments object');
+        }
+        my ($tool) = grep { defined $_->{name} && $_->{name} eq $name } @{ $server->{tools} };
+        return mcp_error($c, $id, -32602, "Unknown tool: $name") unless $tool;
+
+        $result = eval { $tool->{code}->($tool, $args) };
+        if ($@) {
+            $result = {
+                isError => \1,
+                content => [{ type => 'text', text => "Execution error: $@" }],
+            };
+        }
+        elsif (ref($result) ne 'HASH' || ref($result->{content}) ne 'ARRAY') {
+            $result = { content => [{
+                type => 'text',
+                text => ref($result) ? encode_json($result) : ($result // ''),
+            }] };
+        }
+    }
+    else {
+        return mcp_error($c, $id, -32601, "Method not found: $method");
+    }
+
+    return $c->render(json => { jsonrpc => '2.0', id => $id, result => $result });
+};
 
 # ---------------------------------------------------------
 # 5. START
 # ---------------------------------------------------------
-{
-    local *STDOUT = $MCP_OUT;
-    app->start;
-}
+app->start;

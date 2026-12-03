@@ -63,6 +63,25 @@ END { chdir $original if defined $original; }
     is($done->{structuredContent}{status},'COMPLETE','poll waits for the same accepted job');
     unlike($done->{content}[0]{text},qr/Middle output omitted/,'zero log limit requests full content');
     cmp_ok(length($done->{content}[0]{text}),'>',20000,'full response includes complete log');
+    my $windows_job = SAS_ODA_MCP::run_windows_sas_tool({
+        sas_codes_or_file => '%put WINLOCAL;', saspy_cfgfile => 'configuration with spaces.py',
+        local_sas_macro_dir => 'autocall with spaces', wait_seconds => 0,
+    });
+    my $windows_pid = $windows_job->{structuredContent}{pid};
+    ok($windows_pid, 'Windows SAS worker returns a PID');
+    my $other_backend = SAS_ODA_MCP::run_sas_oda_tool({pid => $windows_pid});
+    ok($other_backend->{isError}, 'ODA polling cannot consume a Windows job');
+    my $windows_done = SAS_ODA_MCP::run_windows_sas_tool({pid => $windows_pid, wait_seconds => 3});
+    is($windows_done->{structuredContent}{status}, 'COMPLETE', 'Windows SAS can be polled by PID alone');
+    my $capture_file = File::Spec->catfile($windows_done->{structuredContent}{results_directory}, 'arguments.json');
+    open my $windows_capture, '<', $capture_file or die $!;
+    my $windows_args = decode_json(do { local $/; <$windows_capture> });
+    close $windows_capture;
+    my @runtime_args = grep { $_ ne '--output-prefix' && $_ !~ m{(?:SAS_Output_Windows_|input\.sas$)} } @$windows_args;
+    is_deeply(\@runtime_args, [
+        '--file', '--saspy-cfgname', 'winlocal', '--saspy-cfgfile', 'configuration with spaces.py',
+        '--local-sas-macro-dir', 'autocall with spaces', '--no-open-html',
+    ], 'Windows SAS runtime arguments are passed intact');
     opendir my $folder,$root or die $!;
     my @before=sort readdir $folder;closedir $folder;
     for my $invalid ({wait_seconds=>31},{wait_seconds=>-1},{max_log_chars=>-1},{max_log_chars=>1.5}) {

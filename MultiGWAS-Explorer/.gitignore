@@ -139,6 +139,7 @@ Thumbs.db
 
 /.sas_oda_work_*/
 /SAS_Output_ODA_*/
+/SAS_Output_Windows_*/
 /SAS_Output_include_lists_*/
 /SAS_Output_remote_directory_cleanup_*/
 /SAS_Output_macro_case_*/
