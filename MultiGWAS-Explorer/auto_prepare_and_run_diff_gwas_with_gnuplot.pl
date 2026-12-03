@@ -23,6 +23,7 @@ use warnings;
 use FindBin qw($Bin);
 use Getopt::Long qw(GetOptions);
 use JSON::PP qw(decode_json encode_json);
+use Scalar::Util qw(looks_like_number);
 use GD;
 use Text::ParseWords qw(parse_line);
 use File::Spec;
@@ -110,7 +111,9 @@ Options:
                                 plot_manhattan, plot_local_manhattan,
                                 plot_local_gtf, or plot_forest.
   --force                       Force plot regeneration while reusing valid upstream data.
-  --force-upstream              Also rebuild the upstream wide GWAS subset.
+  --force-upstream              Explicitly rebuild upstream GWAS preparation.
+  --reuse-legacy-preprocessing  Plot a validated prepared wide subset when the
+                               older pairwise manifest omits allele-filter settings.
   --step-heartbeat-seconds N    Upstream progress interval. Default: 60; 0 disables.
   --display-gwas LIST           Comma-separated displayed GWAS tracks, shared with the
                                 SAS ODA runner config. Use pair prefixes such as
@@ -247,6 +250,7 @@ my $plots = 'manhattan,local_manhattan,local_gtf';
 my @step_args;
 my $force = 0;
 my $force_upstream = 0;
+my $reuse_legacy_preprocessing = 0;
 my $step_heartbeat_seconds = 60;
 my $display_gwas_override = '';
 my $exclude_manhattan_tracks_override = '';
@@ -323,6 +327,7 @@ GetOptions(
     'step=s@'                 => \@step_args,
     'force!'                  => \$force,
     'force-upstream!'         => \$force_upstream,
+    'reuse-legacy-preprocessing!' => \$reuse_legacy_preprocessing,
     'step-heartbeat-seconds=i' => \$step_heartbeat_seconds,
     'display-gwas|display-tracks=s' => \$display_gwas_override,
     'exclude-manhattan-tracks|manhattan-exclude-tracks=s' => \$exclude_manhattan_tracks_override,
@@ -485,6 +490,7 @@ for my $dimension (
         unless $dimension >= 200 && $dimension <= 10000;
 }
 
+$spec_file = PipelineRuntimeEnv::cygwin_drive_path($spec_file) if length $spec_file;
 die "Spec file not found: $spec_file\n" unless -f $spec_file;
 
 my %requested = normalize_requested_plots($plots, \@step_args);
@@ -585,9 +591,18 @@ my $preset_config_local = File::Spec->catfile($configs_dir_local, "auto_${artifa
 
 my $reused_existing_runner = 0;
 my $has_runner_override = 0;
-my $refresh_raw = raw_pairwise_manifest_needs_refresh(
-    $spec, $exclude_strand_ambiguous_override, $max_eaf_abs_diff_override,
-);
+my ($raw_issue, $legacy_filters) = raw_pairwise_manifest_issue($spec);
+my $reuse_legacy_wide = 0;
+if ($raw_issue && !$force_upstream && !$explicit_target_local_only) {
+    if (!$legacy_filters) {
+        die "$raw_issue Use --force-upstream to rebuild the differential GWAS.\n";
+    }
+    die "$raw_issue Use --reuse-legacy-preprocessing to plot the existing wide table, "
+      . "or --force-upstream to recompute with the requested filters.\n"
+        unless $reuse_legacy_preprocessing;
+    $reuse_legacy_wide = 1;
+    warn "[prep] $raw_issue The existing wide table will be verified before plotting.\n";
+}
 for my $override_value (
     $display_gwas_override,
     $exclude_manhattan_tracks_override,
@@ -624,7 +639,7 @@ $has_runner_override = 1 if defined $standardized_p_tracks_override;
 $has_runner_override = 1 if defined $manhattan_top_logp_override;
 $has_runner_override = 1 if defined $exclude_local_gtf_tracks_override;
 $has_runner_override = 1 if defined $exclude_strand_ambiguous_override || defined $max_eaf_abs_diff_override;
-$has_runner_override = 1 if $refresh_raw;
+$has_runner_override = 1 if $reuse_legacy_wide;
 $has_runner_override = 1 if $manhattan_all_snps && ($spec->{source_mode} || '') ne 'merged_gwas_table';
 if (!$manhattan_all_snps && ($spec->{source_mode} || '') ne 'merged_gwas_table'
     && -f $runner_config_local) {
@@ -704,7 +719,7 @@ if (!$force_upstream && !$has_runner_override && -f $runner_config_local) {
 if (!$reused_existing_runner) {
     run_upstream_preprocessing(
         spec_file                       => $spec_file,
-        force                           => ($force_upstream || $refresh_raw),
+        force                           => $force_upstream,
         step_heartbeat_seconds          => $step_heartbeat_seconds,
         manhattan_all_snps              => $manhattan_all_snps,
         include_x_chr                   => !$remove_x_chr,
@@ -740,12 +755,17 @@ if (!$reused_existing_runner) {
         local_gtf_title_override        => $local_gtf_title_override,
         forest_title_override           => $forest_title_override,
         local_max_hits_per_fig_override => $local_max_hits_per_fig_override,
-        config_only_for_explicit_local_targets => $explicit_target_local_only,
+        config_only                     => $reuse_legacy_wide || ($explicit_target_local_only && !$force_upstream),
     );
 }
 
 die "Runner config was not generated: $runner_config_local\n" unless -f $runner_config_local;
 my $runner = load_json($runner_config_local);
+if ($reuse_legacy_wide) {
+    my ($ok, $why_not) = runner_wide_cache_is_reusable($runner);
+    die "Cannot reuse the prepared wide GWAS table: $why_not. Use --force-upstream to rebuild.\n" unless $ok;
+    print "[skip] verified prepared wide GWAS table; upstream preprocessing skipped\n";
+}
 my @manhattan_source_pcols = (
     $runner->{MANHATTAN_P_VAR},
     @{ ref($runner->{MANHATTAN_OTHER_P_VARS}) eq 'ARRAY' ? $runner->{MANHATTAN_OTHER_P_VARS} : [] },
@@ -1078,7 +1098,7 @@ sub run_upstream_preprocessing {
     push @cmd, '--force' if $args{force};
     push @cmd, '--step-heartbeat-seconds', $args{step_heartbeat_seconds}
         if defined $args{step_heartbeat_seconds};
-    push @cmd, '--list-steps' if $args{config_only_for_explicit_local_targets};
+    push @cmd, '--list-steps' if $args{config_only};
     push @cmd, '--manhattan-all-snps' if $args{manhattan_all_snps};
     push @cmd, '--include-x-chr' if $args{include_x_chr};
     if ($args{display_gwas_override}) {
@@ -1173,20 +1193,20 @@ sub run_upstream_preprocessing {
     }
     run_cmd(
         \@cmd,
-        $args{config_only_for_explicit_local_targets}
-            ? 'upstream configuration for explicit local targets'
+        $args{config_only}
+            ? 'upstream configuration only'
             : 'upstream preprocessing',
     );
 }
 
-sub raw_pairwise_manifest_needs_refresh {
-    my ($spec, $strand_override, $eaf_override) = @_;
-    return 0 unless ($spec->{source_mode} || '') eq 'raw_pgc_vcf_sumstats';
+sub raw_pairwise_manifest_issue {
+    my ($spec) = @_;
+    return unless ($spec->{source_mode} || '') eq 'raw_pgc_vcf_sumstats';
     my $stem = $spec->{artifact_stem} || $spec->{project_tag} || '';
-    return 0 unless length $stem;
+    return unless length $stem;
     my $outdir = localize_path($spec->{output_dir} || $spec->{input_dir} || '');
     my $manifest = File::Spec->catfile($outdir, "$stem.manifest.tsv");
-    return 0 unless -s $manifest;
+    return unless -s $manifest;
     open my $in, '<', $manifest or die "Cannot read $manifest: $!\n";
     my %seen;
     while (my $line = <$in>) {
@@ -1196,20 +1216,25 @@ sub raw_pairwise_manifest_needs_refresh {
         $seen{$key} = $value if defined $key && defined $value;
     }
     close $in;
-    my $strand = defined($strand_override) ? !!$strand_override
-        : (exists($spec->{exclude_strand_ambiguous}) ? !!$spec->{exclude_strand_ambiguous} : 1);
-    my $eaf = defined($eaf_override) ? $eaf_override : ($spec->{max_eaf_abs_diff} // '');
+    my $strand = ($spec->{exclude_strand_ambiguous} // 1) ? '1' : '0';
+    my $eaf = $spec->{max_eaf_abs_diff} // '';
     $eaf = 'disabled' if !length($eaf) || lc($eaf) eq 'none';
     my $pairs = join(',', map {
         $_->{pair_tag} . '=' . $_->{group1} . ':' . $_->{group2}
     } sort { $a->{pair_tag} cmp $b->{pair_tag} } @{ $spec->{pairs} || [] });
-    if (($seen{exclude_strand_ambiguous} // '') ne ($strand ? '1' : '0')
-        || ($seen{max_eaf_abs_diff} // '') ne $eaf
-        || ($seen{pairs} // '') ne $pairs) {
-        print "[info] Existing differential data use different ancestry labels or allele filters; rebuilding upstream before gnuplot.\n";
-        return 1;
+    return ("Pairwise manifest $manifest does not record the requested GWAS pairs.", 0)
+        unless defined($seen{pairs}) && $seen{pairs} eq $pairs;
+    my $saved_eaf = $seen{max_eaf_abs_diff};
+    my $different_eaf = defined($saved_eaf) && $saved_eaf ne $eaf
+        && !(looks_like_number($saved_eaf) && looks_like_number($eaf) && $saved_eaf == $eaf);
+    if ((defined($seen{exclude_strand_ambiguous}) && $seen{exclude_strand_ambiguous} ne $strand)
+        || $different_eaf) {
+        return ("Pairwise manifest $manifest records different allele filters.", 0);
     }
-    return 0;
+    if (!defined($seen{exclude_strand_ambiguous}) || !defined($saved_eaf)) {
+        return ("Pairwise manifest $manifest omits allele-filter settings.", 1);
+    }
+    return;
 }
 
 sub plot_manhattan {
@@ -4324,6 +4349,7 @@ sub windows_to_mnt_path {
     my ($path) = @_;
     return '' unless defined $path && length $path;
     $path =~ s{\\}{/}g;
+    return PipelineRuntimeEnv::cygwin_drive_path($path) if $^O eq 'cygwin';
     return $path if $path =~ m{^/mnt/[A-Za-z]/};
     return $path if $path =~ m{^/cygdrive/[A-Za-z]/};
     if ($path =~ m{^([A-Za-z]):/(.*)$}) {

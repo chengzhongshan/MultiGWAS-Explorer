@@ -28,6 +28,23 @@ if ($rc==0) {
  is($runner->{SOURCE_LONG_GZ},$source,'runner uses existing precomputed input');
  is($runner->{GTF_CACHE_DIR},$spec->{gtf_cache_dir},'SAS runner receives explicit GTF cache');
 }
+SKIP: {
+    skip 'Cygwin drive alias test', 3 unless $^O eq 'cygwin';
+    my $drive_dir = Cygwin::posix_to_win_path($dir);
+    $drive_dir =~ s{\\}{/}g;
+    $drive_dir =~ s{^([A-Za-z]):/}{'/cygdrive/' . lc($1) . '/'}e;
+    my $alias_spec = {%$spec, input_stdized => "$drive_dir/existing.tsv",
+        output_dir => "$drive_dir/alias-results", configs_dir => "$drive_dir/alias-configs"};
+    open my $alias_file, '>', "$dir/alias.json" or die $!;
+    print {$alias_file} encode_json($alias_spec);
+    close $alias_file;
+    my $status = system($^X, "$Bin/../auto_prepare_and_run_diff_gwas.pl",
+        '--spec', "$drive_dir/alias.json", '--list-steps');
+    is($status, 0, 'Cygwin accepts a spec with a portable drive alias');
+    ok(-s "$dir/alias-configs/auto_path_test_runner.json", 'runner config is written to the mounted drive');
+    my $runner = read_json("$dir/alias-configs/auto_path_test_runner.json");
+    ok(-s $runner->{SOURCE_LONG_GZ}, 'the generated input path resolves to the existing file');
+}
 done_testing();
 sub read_json {
  open my $fh,'<',$_[0] or die $!;

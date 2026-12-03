@@ -410,12 +410,8 @@ if ($generated_spec_input) {
     if (length $input_merged) {
         my $local_input = cygpath_to_win($input_merged);
         die "Merged GWAS input does not exist: $input_merged. Check the path; see --help under 'If automatic spec generation fails'.\n" unless -f $local_input;
-        my $input_path = $local_input;
-        if ($^O eq 'cygwin' && $input_path =~ /^([A-Za-z]):[\\\/](.*)$/) {
-            my ($drive, $rest) = (lc($1), $2);
-            $rest =~ s{\\}{/}g;
-            $input_path = "/cygdrive/$drive/$rest";
-        }
+        my $input_path = normalize_unix_path($local_input);
+        $input_path = PipelineRuntimeEnv::cygwin_drive_path($input_path);
         $input_path = normalize_unix_path(abs_path($input_path));
         my $input_dir = dirname($input_path);
         ($draft_spec, $draft_path) = infer_merged_spec_from_dir(
@@ -490,6 +486,7 @@ if ($generated_spec_input) {
 }
 
 die "--spec is required (or provide --gwas-dir or --input-merged to generate one)\n" unless length $spec_file;
+$spec_file = normalize_unix_path($spec_file);
 my $spec = load_json($spec_file);
 apply_manhattan_label_options($spec);
 $spec->{top_hit_1kg_maf_filter} = $top_hit_1kg_maf_filter_override ? 1 : 0
@@ -1685,9 +1682,7 @@ sub infer_spec_from_gwas_dir {
     my (%args) = @_;
     my $gwas_dir = normalize_unix_path($args{gwas_dir} // '');
     die "--gwas-dir is required for auto spec generation\n" unless length $gwas_dir;
-    if ($^O eq 'cygwin' && $gwas_dir =~ /^([A-Za-z]):\/(.*)$/) {
-        $gwas_dir = '/cygdrive/' . lc($1) . '/' . $2;
-    }
+    $gwas_dir = PipelineRuntimeEnv::cygwin_drive_path($gwas_dir);
     die "GWAS directory does not exist: $gwas_dir. Check the path; see --help under 'If automatic spec generation fails'.\n" unless -d $gwas_dir;
     $gwas_dir = normalize_unix_path(abs_path($gwas_dir));
     my $workdir = normalize_unix_path($args{workdir} // script_root_dir());
@@ -5212,7 +5207,7 @@ sub normalize_unix_path {
     $path =~ s{\\}{/}g;
     $path =~ s{//+}{/}g;
     $path = '/' . $path if $is_unc && $path !~ m{^//};
-    $path = '/' . $path if $is_unc && $path !~ m{^//};
+    return PipelineRuntimeEnv::cygwin_drive_path($path) if $path =~ m{^/};
     return $path;
 }
 

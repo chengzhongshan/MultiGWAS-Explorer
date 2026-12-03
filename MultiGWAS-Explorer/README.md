@@ -1581,8 +1581,12 @@ perl auto_prepare_and_run_diff_gwas_with_gnuplot.pl \
 ```
 
 `--force` regenerates the selected plot stages while retaining valid prepared
-data. In the gnuplot wrapper, add `--force-upstream` only when the wide GWAS
-subset itself must be rebuilt. A focused SAS ODA plot step expects its prepared
+data. In the gnuplot wrapper, use `--force-upstream` to rebuild upstream data.
+If an older manifest omits allele-filter settings, `--reuse-legacy-preprocessing`
+allows plotting from the existing wide table after validating its manifest
+and row count. For automatic plots, a manifest that records different GWAS
+pairs or allele filters requires a rebuild. The MCP tool exposes these as
+`force_upstream` and `reuse_legacy_preprocessing`. A focused SAS ODA plot step expects its prepared
 inputs to exist; for a first run, use `--plots`, or prepare the missing stage
 explicitly before the plot-only command. During a normal full SAS ODA run, the
 summary may list the complete pipeline plan and print `[skip]` for inactive plot

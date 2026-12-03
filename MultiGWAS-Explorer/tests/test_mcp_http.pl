@@ -95,6 +95,61 @@ if ($job_pid) {
     like($report, qr/^\s+plot_local_gtf \[active\]/m, 'GWAS worker lists the real plotting stages');
 }
 
+my $gnuplot = 'run_gnuplot_wrapper';
+my $pair_manifest = File::Spec->catfile($scratch, "$spec->{artifact_stem}.manifest.tsv");
+my $pairs = join ',', map { "$_->{pair_tag}=$_->{group1}:$_->{group2}" }
+    sort { $a->{pair_tag} cmp $b->{pair_tag} } @{$spec->{pairs}};
+open my $pair_fh, '>', $pair_manifest or die $!;
+print {$pair_fh} "pairs\t$pairs\n";
+close $pair_fh;
+
+sub gnuplot_failure {
+    my (%extra) = @_;
+    my $job = call_tool($gnuplot, {spec_file => $test_spec, plots => 'local_manhattan', %extra});
+    my $pid = $job->{structuredContent}{pid};
+    ok($pid, 'gnuplot starts a background worker');
+    return {} unless $pid;
+    for (1..16) {
+        my $poll = call_tool($gnuplot, {pid => $pid});
+        return $poll unless ($poll->{structuredContent}{status} // '') eq 'RUNNING';
+        sleep 1;
+    }
+    fail('gnuplot worker reaches a terminal status');
+    return {};
+}
+
+my $legacy = gnuplot_failure();
+is($legacy->{structuredContent}{status}, 'FAILED', 'legacy manifest stops automatic upstream processing');
+ok($legacy->{isError}, 'gnuplot nonzero exit propagates as a tool error');
+cmp_ok($legacy->{structuredContent}{exit_code} // 0, '>', 0, 'gnuplot exit code is recorded');
+like($legacy->{content}[0]{text}, qr/omits allele-filter settings.*--reuse-legacy-preprocessing/s,
+    'legacy failure explains how to reuse or rebuild the inputs');
+unlike($legacy->{content}[0]{text}, qr/\[run\] merge_raw/, 'legacy manifest does not start a full merge');
+
+my $uncached = gnuplot_failure(reuse_legacy_preprocessing => JSON::PP::true);
+like($uncached->{content}[0]{text}, qr/Cannot reuse the prepared wide GWAS table/,
+    'legacy opt-in requires an existing verifiable wide table');
+unlike($uncached->{content}[0]{text}, qr/\[run\] merge_raw/, 'missing legacy wide table does not trigger upstream work');
+
+open $pair_fh, '>>', $pair_manifest or die $!;
+my $other_strand = $spec->{exclude_strand_ambiguous} ? 0 : 1;
+print {$pair_fh} "exclude_strand_ambiguous\t$other_strand\n";
+close $pair_fh;
+my $mismatch = gnuplot_failure(reuse_legacy_preprocessing => JSON::PP::true);
+like($mismatch->{content}[0]{text}, qr/records different allele filters.*--force-upstream/s,
+    'a known filter mismatch still requires an explicit rebuild');
+unlike($mismatch->{content}[0]{text}, qr/\[run\] merge_raw/, 'known filter mismatch does not silently start a rebuild');
+
+my $stopped = tempdir('tmp_gnuplot_stopped_XXXXXX', DIR => '.', CLEANUP => 1);
+my $stopped_pid = 2_147_483_000;
+my $stopped_log = File::Spec->rel2abs(File::Spec->catfile($stopped, 'stopped.log'));
+open my $stopped_fh, '>', File::Spec->catfile($stopped, 'gnuplot_wrapper.pid') or die $!;
+print {$stopped_fh} "$stopped_pid\t$stopped_log\n";
+close $stopped_fh;
+my $interrupted = call_tool($gnuplot, {pid => $stopped_pid});
+is($interrupted->{structuredContent}{status}, 'UNKNOWN', 'stopped worker has no confirmed completion');
+ok($interrupted->{isError}, 'stopped worker cannot appear successful');
+
 my $bad_args = reply('tools/call', {name => 'pwd', arguments => []});
 is($bad_args->{error}{code}, -32602, 'invalid tool arguments return JSON-RPC Invalid Params');
 my $unknown = reply('tools/call', {name => 'missing_test_tool'});

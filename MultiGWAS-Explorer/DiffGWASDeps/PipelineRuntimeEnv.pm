@@ -7,6 +7,16 @@ use Cwd ();
 use File::Basename ();
 use File::Spec ();
 
+sub cygwin_drive_path {
+    my ($path) = @_;
+    return $path unless $^O eq 'cygwin';
+    if ($path =~ m{^/(?:mnt|cygdrive|proc/cygdrive)/([A-Za-z])(?:/(.*))?$}) {
+        $path = uc($1) . ':/' . ($2 // '');
+    }
+    return $path unless $path =~ m{^[A-Za-z]:/};
+    return Cygwin::win_to_posix_path($path) // $path;
+}
+
 sub bootstrap_local_perl {
     my (%args) = @_;
     my $script_dir = Cwd::abs_path($args{script_dir} || '.') || ($args{script_dir} || '.');

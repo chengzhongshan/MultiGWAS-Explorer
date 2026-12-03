@@ -1319,7 +1319,9 @@ $server->tool(
             spec_file => { type => 'string', description => 'Required comparison spec JSON file path. For merged-wide GWAS tables, generate this spec first through auto_prepare_and_run_diff_gwas.pl --gwas-dir ... --spec-out ... .' },
             plots => { type => 'string', description => 'Optional comma-separated plot list, for example: manhattan,local_manhattan,local_gtf' },
             step => { type => 'string', description => 'Optional plot step name or comma-separated step names, for example: plot_manhattan or plot_local_gtf' },
-            force => { type => 'string', description => 'Optional truthy flag to refresh cached preprocessing and rerender outputs.' },
+            force => { type => 'string', description => 'Optional truthy flag to rerender plots while retaining valid upstream data.' },
+            force_upstream => { type => 'boolean', description => 'Explicitly rebuild upstream GWAS data before plotting.' },
+            reuse_legacy_preprocessing => { type => 'boolean', description => 'Reuse a validated prepared wide table when the pairwise manifest omits allele-filter settings.' },
             remove_x_chr => { type => 'string', description => 'Optional truthy flag to remove chrX from final gnuplot figures. Default: true.' },
             display_gwas => { type => 'string', description => 'Optional comma-separated displayed GWAS tracks. Use pair prefixes such as ALL,EUR,ASN for differential tracks and GWAS labels such as ALL_FEMALE or EUR_MALE for single-GWAS tracks.' },
             target_snps => { type => 'string', description => 'Optional comma-separated inquiry SNP list for local Manhattan / local GTF plots. This is also the preferred fast-validation path for Ubuntu Docker runs.' },
@@ -1377,57 +1379,68 @@ $server->tool(
         my $pid_file;
 
         if (defined $pid_arg) {
-            $pid_file = "tmp*/gnuplot_wrapper.pid";
-            my @pid_files = glob($pid_file);
-            foreach my $pf (@pid_files) {
-                next unless -f $pf;
-                open(my $pfh, '<', $pf);
-                my $stored_line = <$pfh>;
+            for my $pf (glob('tmp*/gnuplot_wrapper.pid')) {
+                open my $pfh, '<', $pf or next;
+                my $stored_line = <$pfh> // '';
                 close $pfh;
                 chomp $stored_line;
                 my ($stored_pid, $stored_out_file) = split(/\t/, $stored_line, 2);
-                next unless $stored_pid == $pid_arg;
+                next unless defined($stored_out_file) && "$pid_arg" eq $stored_pid;
                 $out_file = $stored_out_file;
-                if (pid_is_running($pid_arg)) {
+                my $status_file = File::Spec->catfile(dirname($pf), 'gnuplot_wrapper.status.json');
+                if (!-s $status_file && pid_is_running($pid_arg)) {
                     return {
-                        content => [{
-                            type => 'text',
-                            text => "STATUS: RUNNING (PID $pid_arg)\nOutput file: $out_file\nAsk the AI agent to check status again in a moment."
-                        }]
+                        content => [{type => 'text', text => "STATUS: RUNNING (PID $pid_arg)\nOutput file: $out_file\n"}],
+                        structuredContent => {status => 'RUNNING', pid => 0+$pid_arg, log_path => $out_file},
                     };
                 }
-                my $content = '';
-                if (-f $out_file && open(my $fh, '<', $out_file)) {
+
+                my $record;
+                if (open my $sfh, '<:raw', $status_file) {
                     local $/;
-                    $content = <$fh>;
+                    $record = eval { decode_json(<$sfh>) };
+                    close $sfh;
+                }
+                my $known = ref($record) eq 'HASH' && ($record->{state} // '') eq 'complete'
+                    && ($record->{exit_code} // '') =~ /^\d+$/ && ($record->{signal} // '') =~ /^\d+$/;
+                my $exit_code = $known ? $record->{exit_code} : undef;
+                my $signal = $known ? $record->{signal} : undef;
+                my $status = !$known ? 'UNKNOWN' : ($exit_code != 0 || $signal ? 'FAILED' : 'COMPLETE');
+                my $detail = $known ? "Exit code: $exit_code\n" : "No worker completion record was written.\n";
+                $detail .= "Terminated by signal $signal\n" if $signal;
+
+                my $content = '';
+                if (open my $fh, '<', $out_file) {
+                    local $/;
+                    $content = <$fh> // '';
                     close $fh;
                 }
                 unlink $pf;
-                cleanup_generated_tmpdir_if_empty($pf);
                 return {
-                    content => [{
-                        type => 'text',
-                        text => "STATUS: COMPLETE (PID $pid_arg)\n\nGnuplot log saved to: $out_file\n\n" . $content
-                    }]
+                    isError => ($status eq 'COMPLETE' ? \0 : \1),
+                    content => [{type => 'text',
+                        text => "STATUS: $status (PID $pid_arg)\n$detail\nGnuplot log saved to: $out_file\n\n$content"}],
+                    structuredContent => {status => $status, pid => 0+$pid_arg,
+                        exit_code => $exit_code, signal => $signal, log_path => $out_file},
                 };
             }
             return {
-                content => [{
-                    type => 'text',
-                    text => "ERROR: PID $pid_arg not found or already completed."
-                }]
+                isError => \1,
+                content => [{type => 'text', text => "ERROR: PID $pid_arg not found or already collected."}],
+                structuredContent => {status => 'UNKNOWN'},
             };
         }
 
         die "spec_file is required\n" unless length($spec);
 
-        my $tmpdir = "tmp" . time();
-        mkdir $tmpdir or die "Failed to create tmp dir: $!" unless -d $tmpdir;
-        $pid_file = "$tmpdir/gnuplot_wrapper.pid";
-        $out_file = $output_file // "$tmpdir/output.gnuplot.txt";
+        my $tmpdir = tempdir('tmp_gnuplot_XXXXXXXX', DIR => '.', CLEANUP => 0);
+        $pid_file = File::Spec->catfile($tmpdir, 'gnuplot_wrapper.pid');
+        $out_file = File::Spec->rel2abs($output_file // "$tmpdir/output.gnuplot.txt");
+        my $status_file = File::Spec->rel2abs(File::Spec->catfile($tmpdir, 'gnuplot_wrapper.status.json'));
 
         my $script = File::Spec->catfile($MCP_SERVER_DIR, 'auto_prepare_and_run_diff_gwas_with_gnuplot.pl');
-        my @cmd = ('perl', $script, '--spec', $spec);
+        my $background_runner = File::Spec->catfile($MCP_SERVER_DIR, 'DiffGWASDeps', 'run_background_job.pl');
+        my @cmd = ($^X, $script, '--spec', $spec);
         push @cmd, ('--plots', $plots) if length $plots;
         if (length $step) {
             for my $step_name (grep { length } split /\s*,\s*/, $step) {
@@ -1435,6 +1448,11 @@ $server->tool(
             }
         }
         push @cmd, '--force' if defined $force && $force =~ /^(?:1|true|yes|y)$/i;
+        for my $flag (qw(force_upstream reuse_legacy_preprocessing)) {
+            next unless ($args->{$flag} // '') =~ /^(?:1|true|yes|y)$/i;
+            (my $option = $flag) =~ tr/_/-/;
+            push @cmd, "--$option";
+        }
         if (defined $remove_x_chr && length $remove_x_chr) {
             if ($remove_x_chr =~ /^(?:0|false|no|n)$/i) {
                 push @cmd, '--no-remove-X-chr';
@@ -1475,15 +1493,15 @@ $server->tool(
           if length $local_manhattan_annotation;
 
         my $child_pid = fork();
-        return { content => [{ type => 'text', text => "ERROR: fork failed" }] } unless defined $child_pid;
+        die "Could not start gnuplot worker: $!\n" unless defined $child_pid;
 
         if ($child_pid == 0) {
             open(my $child_out, '>', $out_file) or die "Failed to open $out_file: $!";
             open(STDIN, '<', File::Spec->devnull()) or die "Failed to redirect STDIN: $!";
             open(STDOUT, '>&', $child_out) or die "Failed to redirect STDOUT: $!";
             open(STDERR, '>&', \*STDOUT) or die "Failed to redirect STDERR: $!";
-            exec @cmd;
-            exit(1);
+            exec { $^X } $^X, $background_runner, '--status-file', $status_file, '--', @cmd;
+            die "Could not execute gnuplot worker: $!\n";
         }
 
         open(my $pfh, '>', $pid_file) or die "Failed to write pid file: $!";
@@ -1491,6 +1509,7 @@ $server->tool(
         close $pfh;
 
         return {
+            structuredContent => {status => 'RUNNING', pid => 0+$child_pid, log_path => $out_file},
             content => [{
                 type => 'text',
                 text => "QUERYING: gnuplot wrapper started\nPID: $child_pid\nOutput file: $out_file\nAsk the AI agent to check status with: {\"spec_file\": \"$spec\", \"pid\": $child_pid}\nHints: use display_gwas=\"ALL_FEMALE\" for a single-GWAS plot set, display_gwas=\"EUR,EUR_FEMALE,EUR_MALE\" for mixed track display, and target_snps=\"rs123\" for inquiry-SNP local plots. In Ubuntu Docker, prefer local_manhattan/local_gtf first for a fast validation and add manhattan only when you want the slower genomewide render."
