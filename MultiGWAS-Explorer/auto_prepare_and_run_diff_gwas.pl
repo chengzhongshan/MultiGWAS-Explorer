@@ -45,6 +45,7 @@ use GenomeBuildProfile qw(
   detect_reference_build_profile
 );
 use StudyDesignFilters qw(cross_ancestry_filter_advisory);
+use GWAS_Spec_Paths;
 
 BEGIN {
     my $old = select STDERR;
@@ -68,6 +69,7 @@ my @step_args;
 my $from_step = '';
 my $to_step = '';
 my $list_steps = 0;
+my $check_paths = 0;
 my $print_spec_example = 0;
 my $print_columns_help = 0;
 my $help = 0;
@@ -214,6 +216,7 @@ GetOptions(
     'from-step=s'         => \$from_step,
     'to-step=s'           => \$to_step,
     'list-steps!'         => \$list_steps,
+    'check-paths'         => \$check_paths,
     'print-spec-example!' => \$print_spec_example,
     'print-columns-help!' => \$print_columns_help,
     'help!' => \$help,
@@ -404,6 +407,7 @@ die "--top-hit-differential-p-mode must be raw or standardized\n"
 die "--top-hit-max-loci must be zero or a positive integer\n"
     if defined($top_hit_max_loci_override) && $top_hit_max_loci_override < 0;
 
+die "--check-paths requires an existing --spec\n" if $check_paths && !length $spec_file;
 my $generated_spec_input = !length($spec_file) && (length($gwas_dir) || length($input_merged));
 if ($generated_spec_input) {
     my $draft_spec;my $draft_path;
@@ -488,6 +492,7 @@ if ($generated_spec_input) {
 die "--spec is required (or provide --gwas-dir or --input-merged to generate one)\n" unless length $spec_file;
 $spec_file = normalize_unix_path($spec_file);
 my $spec = load_json($spec_file);
+GWAS_Spec_Paths::normalize_paths($spec);
 apply_manhattan_label_options($spec);
 $spec->{top_hit_1kg_maf_filter} = $top_hit_1kg_maf_filter_override ? 1 : 0
     if defined $top_hit_1kg_maf_filter_override;
@@ -657,6 +662,20 @@ my $sas_runtime = SAS_Runtime_Selection::resolve(
              home => $local_sas_home_override, macro_dir => $local_sas_macro_dir_override },
     spec => $spec, env => \%ENV, output_dir => $output_dir, artifact_stem => $artifact_stem,
 );
+if ($check_paths || (!$list_steps && $mode ne 'configs')) {
+    my %paths = (%$spec, output_dir => $output_dir, configs_dir => $configs_dir,
+        saspy_cfgfile => $sas_runtime->{SASPY_CFGFILE},
+        dir4local_sas_home => $sas_runtime->{SAS_LOCAL_HOME_DIR},
+        local_sas_macro_dir => $sas_runtime->{SAS_LOCAL_MACRO_DIR});
+    GWAS_Spec_Paths::normalize_paths(\%paths);
+    $sas_runtime->{SASPY_CFGFILE} = $paths{saspy_cfgfile};
+    $sas_runtime->{SAS_LOCAL_HOME_DIR} = $paths{dir4local_sas_home};
+    $sas_runtime->{SAS_LOCAL_MACRO_DIR} = $paths{local_sas_macro_dir};
+    GWAS_Spec_Paths::check_paths(\%paths,
+        project_dir => $Bin, workdir => $workdir, report => $check_paths,
+        local_sas => !$skip_plots);
+    exit 0 if $check_paths;
+}
 @ENV{keys %$sas_runtime} = values %$sas_runtime;
 print "[sas] Requested SASPy profile: $sas_runtime->{SASPY_CFGNAME} (no cross-profile fallback)\n";
 print "[sas] Shared local staging home: $sas_runtime->{SAS_LOCAL_HOME_DIR}\n"
@@ -1457,6 +1476,7 @@ for my $step (@step_defs) {
         cache_key  => $step->{cache_key} || '',
         legacy_cache_key => $step->{legacy_cache_key} || '',
         cache_file => $step->{cache_file} || '',
+        spec    => $spec,
     );
 }
 
@@ -4675,6 +4695,19 @@ sub run_step {
             return;
         }
     }
+    if (my $spec = $args{spec}) {
+        if ($name eq 'merge_raw') {
+            GWAS_Spec_Paths::assert_group_sources($spec);
+        }
+        elsif ($name eq 'standardize_diff' && ($spec->{source_mode} // '') eq 'precomputed_diff') {
+            GWAS_Spec_Paths::assert_source($spec, 'input_diff', $name);
+        }
+        elsif ($name eq 'extract_wide_subset') {
+            my $source = $spec->{source_mode} // '';
+            GWAS_Spec_Paths::assert_source($spec, 'input_merged', $name) if $source eq 'merged_gwas_table';
+            GWAS_Spec_Paths::assert_source($spec, 'input_stdized', $name) if $source eq 'precomputed_diff_stdized';
+        }
+    }
     print "[run] $name\n";
     my ($stderr_fh, $stderr_path) = tempfile('auto_prepare_step_stderr_XXXX', SUFFIX => '.log', TMPDIR => 1);
     close $stderr_fh;
@@ -5468,6 +5501,7 @@ Options:
                        Print elapsed-time progress for running steps every N seconds.
                        Default: 60; use 0 to disable.
   --list-steps          Print the available step names for the current spec and exit
+  --check-paths         Inspect configured local paths and exit before starting any GWAS stages
   --step NAME           Run only one named pipeline step; repeat or comma-separate for several.
                         For plot-only reruns use plot_manhattan, plot_local_manhattan,
                         plot_local_gtf, or plot_forest. Explicit plot steps run even when

@@ -95,6 +95,35 @@ if ($job_pid) {
     like($report, qr/^\s+plot_local_gtf \[active\]/m, 'GWAS worker lists the real plotting stages');
 }
 
+my $precomputed_path = File::Spec->catfile($scratch, 'precomputed.tsv');
+open my $precomputed, '>', $precomputed_path or die $!;
+print {$precomputed} "CHR\tBP\tSNP\n";
+close $precomputed;
+my $path_spec = File::Spec->catfile($scratch, 'path-check.json');
+my %path_config = (%$spec, source_mode => 'precomputed_diff_stdized',
+    groups => [], input_stdized => $precomputed_path);
+open my $path_fh, '>:raw', $path_spec or die $!;
+print {$path_fh} encode_json(\%path_config);
+close $path_fh;
+
+for my $tool ($automation, 'run_gnuplot_wrapper') {
+    my $pending = call_tool($tool, {spec_file => $path_spec, check_paths => JSON::PP::true});
+    my ($pid) = ($pending->{content}[0]{text} // '') =~ /PID:?\s+(\d+)/;
+    ok($pid, "$tool starts a path check");
+    next unless $pid;
+    for (1..16) {
+        my $poll = call_tool($tool, {pid => 0+$pid});
+        my $text = $poll->{content}[0]{text} // '';
+        if ($text !~ /STATUS: RUNNING/) {
+            like($text, qr/\[paths\] OK input_stdized:/, "$tool returns the path report");
+            like($text, qr/No GWAS stages were run/, "$tool exits before computation");
+            last;
+        }
+        fail("$tool path check reaches a terminal state") if $_ == 16;
+        sleep 1;
+    }
+}
+
 my $gnuplot = 'run_gnuplot_wrapper';
 my $pair_manifest = File::Spec->catfile($scratch, "$spec->{artifact_stem}.manifest.tsv");
 my $pairs = join ',', map { "$_->{pair_tag}=$_->{group1}:$_->{group2}" }

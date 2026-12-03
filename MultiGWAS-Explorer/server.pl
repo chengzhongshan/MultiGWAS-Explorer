@@ -670,6 +670,7 @@ $server->tool(
                 type => 'string',
                 description => 'Optional truthy flag to rerun steps even when expected outputs already exist.'
             },
+            check_paths => { type => 'boolean', description => 'Inspect the paths in an existing GWAS spec without starting analysis.' },
             list_steps => {
                 type => 'string',
                 description => 'Optional truthy flag to print the available step names for the current spec and exit. Good for helping the LLM decide which exact stage to rerun.'
@@ -1072,6 +1073,7 @@ $server->tool(
                 $automation_script,
             );
             push @cmd, ('--spec', $spec_file) if defined $spec_file && length $spec_file;
+            push @cmd, '--check-paths' if ($args->{check_paths} // '') =~ /^(?:1|true|yes|y)$/i;
             push @cmd, SAS_Runtime_Selection::cli_arguments($args);
             push @cmd, ('--gwas-dir', $gwas_dir) if defined $gwas_dir && length $gwas_dir;
             push @cmd, ('--spec-out', $spec_out) if defined $spec_out && length $spec_out;
@@ -1320,6 +1322,7 @@ $server->tool(
             plots => { type => 'string', description => 'Optional comma-separated plot list, for example: manhattan,local_manhattan,local_gtf' },
             step => { type => 'string', description => 'Optional plot step name or comma-separated step names, for example: plot_manhattan or plot_local_gtf' },
             force => { type => 'string', description => 'Optional truthy flag to rerender plots while retaining valid upstream data.' },
+            check_paths => { type => 'boolean', description => 'Inspect the paths in an existing GWAS spec without running gnuplot.' },
             force_upstream => { type => 'boolean', description => 'Explicitly rebuild upstream GWAS data before plotting.' },
             reuse_legacy_preprocessing => { type => 'boolean', description => 'Reuse a validated prepared wide table when the pairwise manifest omits allele-filter settings.' },
             remove_x_chr => { type => 'string', description => 'Optional truthy flag to remove chrX from final gnuplot figures. Default: true.' },
@@ -1448,7 +1451,7 @@ $server->tool(
             }
         }
         push @cmd, '--force' if defined $force && $force =~ /^(?:1|true|yes|y)$/i;
-        for my $flag (qw(force_upstream reuse_legacy_preprocessing)) {
+        for my $flag (qw(force_upstream reuse_legacy_preprocessing check_paths)) {
             next unless ($args->{$flag} // '') =~ /^(?:1|true|yes|y)$/i;
             (my $option = $flag) =~ tr/_/-/;
             push @cmd, "--$option";

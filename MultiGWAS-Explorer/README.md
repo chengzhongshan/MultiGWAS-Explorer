@@ -711,6 +711,23 @@ Or open Cygwin bash in the current PowerShell window:
 ```
 
 Inside the Cygwin terminal, Windows drives are available under `/mnt/<drive>`.
+Both pipeline entry points resolve configured Windows drive aliases against the
+active Cygwin mount. Each correction is written to the log with the JSON field,
+the original path, and the resolved path. The correction applies to the run in
+memory. The source spec stays on disk as written.
+
+To inspect configured inputs, output locations, and optional references before submitting a job:
+
+```bash
+perl auto_prepare_and_run_diff_gwas.pl \
+  --spec configs/spec_pgc_scz_sex_common_automation.json --check-paths
+```
+
+The gnuplot wrapper accepts the same flag. For either MCP pipeline tool, pass
+`check_paths: true` with `spec_file` and inspect the job log. The check reports
+missing source files, planned output directories, and unavailable optional
+references without generating a runner config or launching a GWAS stage.
+A regular plot run can use prepared data even if the original raw files are offline.
 For example, a repository on `C:\Users\...` is reached through `/mnt/c/...`.
 Change into the pipeline directory before running commands:
 

@@ -39,6 +39,7 @@ use IO::Uncompress::Gunzip qw($GunzipError);
 use lib File::Spec->catdir($Bin, 'DiffGWASDeps');
 use ChromosomeBounds qw(locus_window);
 use StudyDesignFilters qw(cross_ancestry_filter_advisory);
+use GWAS_Spec_Paths;
 
 sub usage {
     return <<"USAGE";
@@ -112,6 +113,7 @@ Options:
                                 plot_local_gtf, or plot_forest.
   --force                       Force plot regeneration while reusing valid upstream data.
   --force-upstream              Explicitly rebuild upstream GWAS preparation.
+  --check-paths                 Inspect configured local paths and exit.
   --reuse-legacy-preprocessing  Plot a validated prepared wide subset when the
                                older pairwise manifest omits allele-filter settings.
   --step-heartbeat-seconds N    Upstream progress interval. Default: 60; 0 disables.
@@ -250,6 +252,7 @@ my $plots = 'manhattan,local_manhattan,local_gtf';
 my @step_args;
 my $force = 0;
 my $force_upstream = 0;
+my $check_paths = 0;
 my $reuse_legacy_preprocessing = 0;
 my $step_heartbeat_seconds = 60;
 my $display_gwas_override = '';
@@ -327,6 +330,7 @@ GetOptions(
     'step=s@'                 => \@step_args,
     'force!'                  => \$force,
     'force-upstream!'         => \$force_upstream,
+    'check-paths'             => \$check_paths,
     'reuse-legacy-preprocessing!' => \$reuse_legacy_preprocessing,
     'step-heartbeat-seconds=i' => \$step_heartbeat_seconds,
     'display-gwas|display-tracks=s' => \$display_gwas_override,
@@ -406,6 +410,7 @@ die "--raw-column-alias-config applies only to --gwas-dir raw inputs; for --spec
     if length($raw_column_alias_config) && !length($gwas_dir);
 die "--manhattan-top-logp must be an integer of at least 8\n"
     if defined($manhattan_top_logp_override) && $manhattan_top_logp_override < 8;
+die "--check-paths requires an existing --spec\n" if $check_paths && !length $spec_file;
 if (length($input_merged) || length($gwas_dir)) {
     if (length $spec_out) {
         $spec_file = $spec_out;
@@ -497,6 +502,7 @@ my %requested = normalize_requested_plots($plots, \@step_args);
 die "No gnuplot plot steps were requested.\n" unless grep { $requested{$_} } qw(plot_manhattan plot_local_manhattan plot_local_gtf plot_forest);
 
 my $spec = load_json($spec_file);
+GWAS_Spec_Paths::normalize_paths($spec);
 for my $key (qw(manhattan_gwas_label_size manhattan_gwas_label_halo_size)) {
     my $value = $manhattan_label_overrides{$key} // $ENV{uc $key} // $spec->{$key} // 4;
     die "$key must be a positive number (halo size may be zero)\n"
@@ -581,6 +587,13 @@ my $output_dir_local = localize_path($spec->{output_dir} || $spec->{input_dir} |
 my $shared_gtf_cache_local = localize_path(
     $spec->{gtf_cache_dir} || File::Spec->catdir($workdir_local, 'cache', 'gtf')
 );
+
+GWAS_Spec_Paths::check_paths(
+    { %$spec, output_dir => $output_dir_local, configs_dir => $configs_dir_local,
+      gtf_cache_dir => $shared_gtf_cache_local },
+    project_dir => $Bin, workdir => $workdir_local, report => $check_paths,
+);
+exit 0 if $check_paths;
 
 make_path($configs_dir_local) unless -d $configs_dir_local;
 make_path($output_dir_local) unless -d $output_dir_local;
